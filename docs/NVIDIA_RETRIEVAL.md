@@ -48,3 +48,7 @@ Image generation (FLUX.3 returned 404 on its documented path), speech recognitio
 ## Six-key direct run (8 December 2026)
 
 `NVIDIA_SMOKE_SLOT=1` through `6` ran `scripts/nvidia-retrieval-smoke.mjs` in direct mode against each `.env` key. Every slot passed 13 of 13: both rerank models ranked Paris first and bananas last, parse returned the CUDA and Compute Capability text, and Bolt returned visible content in stream and non-stream modes.
+
+## Production gateway run (8 December 2026)
+
+`FREEROUTER_BASE_URL=https://free-router-olive.vercel.app node scripts/nvidia-retrieval-smoke.mjs` with a client key that holds the `chat`, `rerank` and `documents` scopes returned **17 of 17**. It covered `/v1/models?type=rerank` and `?type=document`, rerank for both models with the order 1>2>3>0 and returned document text, `top_n=2`, the default 400 `input_too_large` for an overlong passage, `truncate=END` trimming, a 404 for an alias, a sample-page parse with CUDA and Compute Capability text, the 413 oversize and 415 non-image rejections, and Bolt in stream and JSON modes.
