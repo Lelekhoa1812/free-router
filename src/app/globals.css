@@ -187,3 +187,6 @@ tr:last-child td { border-bottom: none; }
 .scope-editor{padding:8px;border:1px solid #263039;border-radius:8px;background:#0d1114;min-width:220px}
 .scope-option{display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd4d8}
 .scope-editor-actions{display:flex;align-items:center;gap:10px;margin-top:4px}
+.play-control{flex-direction:row;flex-wrap:wrap;align-items:baseline;column-gap:6px;row-gap:8px}
+.play-control>.field,.play-control>textarea,.play-control>select,.play-control>input{flex-basis:100%;width:100%}
+.play-control.embedding-fixed{flex-direction:column;align-items:center}
