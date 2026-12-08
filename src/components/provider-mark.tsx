@@ -11,6 +11,7 @@ const PROVIDER_LOGOS = {
   hyperbolic: { src: "/brand/providers/hyperbolic.svg", width: 25, height: 25 },
   inference: { src: "/brand/providers/inference.svg", width: 94, height: 89 },
   azure: { src: "/brand/providers/azure.svg", width: 96, height: 96 },
+  fish: { src: "/brand/providers/fish-audio.svg", width: 96, height: 96 },
 } as const;
 
 type ProviderId = keyof typeof PROVIDER_LOGOS;

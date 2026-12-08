@@ -57,6 +57,7 @@ const PROVIDER_IDS = [
   "hyperbolic",
   "inference",
   "azure",
+  "fish",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -155,6 +156,12 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
       "azure/text-embedding-3-small": { tpm: 1_000_000 },
     },
   },
+  fish: {
+    scope: "model",
+    timeZone: "UTC",
+    // Fish Audio bills speech and transcription to account credit (HTTP 402 at zero balance) and publishes no RPM/TPM window for these routes.
+    limits: {},
+  },
 };
 
 const limitSchema = z
@@ -192,8 +199,11 @@ const configSchema = z
   })
   .strict();
 
+/** Audio-only providers bill to account credit and are not metered by the chat quota ledger. */
+export const QUOTA_EXEMPT_PROVIDERS: readonly string[] = ["fish"];
+
 function defaultGroups(): QuotaGroup[] {
-  return PROVIDER_IDS.map((provider) => ({
+  return PROVIDER_IDS.filter((provider) => !QUOTA_EXEMPT_PROVIDERS.includes(provider)).map((provider) => ({
     id: "default",
     provider,
     slots: Array.from({ length: PROVIDER_COUNT.get(provider) ?? 9 }, (_, index) => index + 1),
@@ -227,6 +237,7 @@ function normalizeGroups(rawGroups: z.infer<typeof groupSchema>[] | undefined): 
     : defaultGroups();
 
   for (const provider of PROVIDER_IDS) {
+    if (QUOTA_EXEMPT_PROVIDERS.includes(provider)) continue;
     const providerGroups = groups.filter((group) => group.provider === provider);
     const ids = new Set<string>();
     const assigned = new Set<number>();

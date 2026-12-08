@@ -131,7 +131,7 @@ export async function removeProviderCredential(provider: ProviderId, slot: numbe
 export async function probeProviderCredential(provider: ProviderId, secret: string) {
   const config = providerConfig(provider);
   if (!config) throw new Error("invalid_provider");
-  const url = provider === "openrouter" ? "https://openrouter.ai/api/v1/key" : provider === "google" ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : `${config.baseUrl}/models`;
+  const url = provider === "openrouter" ? "https://openrouter.ai/api/v1/key" : provider === "google" ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : provider === "fish" ? `${config.baseUrl}/apikey/self` : `${config.baseUrl}/models`;
   const headers: Record<string, string> = provider === "google" ? { "x-goog-api-key": secret } : { authorization: `Bearer ${secret}` };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), cache: "no-store" });
   return { status: response.status, ok: response.ok };

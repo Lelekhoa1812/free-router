@@ -1,6 +1,6 @@
 import { providers } from "@/lib/env";
 import { MODEL_CATALOG } from "@/lib/models/catalog";
-import { DEFAULT_PROVIDER_CONFIG, loadQuotaConfig, type QuotaLimit, type QuotaMode } from "./config";
+import { DEFAULT_PROVIDER_CONFIG, loadQuotaConfig, QUOTA_EXEMPT_PROVIDERS, type QuotaLimit, type QuotaMode } from "./config";
 import { getQuotaSnapshot, quotaTarget, type QuotaSnapshot } from "./ledger";
 
 export interface QuotaDashboardRow {
@@ -43,7 +43,7 @@ export async function getQuotaDashboard(now: Date = new Date()): Promise<QuotaDa
   let available = true;
 
   const result = await Promise.all(
-    providers.map(async (provider) => {
+    providers.filter((provider) => !QUOTA_EXEMPT_PROVIDERS.includes(provider.id)).map(async (provider) => {
       const config = loaded.config.providers[provider.id];
       const groups = loaded.config.groups.filter((group) => group.provider === provider.id);
       const dashboardGroups = await Promise.all(
