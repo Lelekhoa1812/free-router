@@ -13,7 +13,25 @@ export interface DecisionQuestion {
   levels?: ScoreLevel[];
 }
 
-const MODELS = new Set(["jev/jev-latest", "jev/jev-preview", "jev-latest", "jev-preview"]);
+export interface DecisionBackend {
+  name: string;
+  models: ReadonlySet<string>;
+  defaultModel: string;
+  wireModel(requested: string): string;
+  publicModel(requested: string): string;
+  responseModel(result: any, requested: string): string;
+}
+
+const JEV_MODELS = new Set(["jev/jev-latest", "jev/jev-preview", "jev-latest", "jev-preview"]);
+
+export const JEV_DECISION_BACKEND: DecisionBackend = {
+  name: "Jev",
+  models: JEV_MODELS,
+  defaultModel: "jev/jev-latest",
+  wireModel: (requested) => requested.replace(/^jev\//, ""),
+  publicModel: (requested) => (requested.startsWith("jev/") ? requested : `jev/${requested}`),
+  responseModel: (result, requested) => `jev/${result?.model || requested.replace(/^jev\//, "")}`,
+};
 const REQUEST_FIELDS = new Set(["model", "input", "questions", "stream", "prompt_cache_key", "prompt_cache_options", "safety_identifier"]);
 
 function fail(message: string): never {
@@ -62,13 +80,15 @@ function validateInstructions(value: unknown, name: string | null): string | Ins
   return value as InstructionPart[];
 }
 
-export function decisionToSystemOne(input: any) {
+export function decisionToSystemOne(input: any, backend: DecisionBackend = JEV_DECISION_BACKEND) {
   if (!input || typeof input !== "object" || Array.isArray(input)) fail("Decision request must be an object");
   const unknown = Object.keys(input).find((key) => !REQUEST_FIELDS.has(key));
   if (unknown) fail(`Unsupported Decisions field: ${unknown}`);
 
-  const requestedModel = String(input.model || "jev/jev-latest");
-  if (!MODELS.has(requestedModel)) fail("Use a Jev model ID: jev/jev-latest or jev/jev-preview");
+  const requestedModel = String(input.model || backend.defaultModel);
+  if (!backend.models.has(requestedModel)) {
+    fail(backend === JEV_DECISION_BACKEND ? "Use a Jev model ID: jev/jev-latest or jev/jev-preview" : `Use one of the ${backend.name} decision model IDs`);
+  }
   validateCacheFields(input);
 
   if (input.input === undefined || input.input === null) fail("input is required");
@@ -144,13 +164,13 @@ export function decisionToSystemOne(input: any) {
   });
 
   return {
-    wire: { model: requestedModel.replace(/^jev\//, ""), state: input.input, questions },
+    wire: { model: backend.wireModel(requestedModel), state: input.input, questions },
     maps,
-    model: requestedModel.startsWith("jev/") ? requestedModel : `jev/${requestedModel}`,
+    model: backend.publicModel(requestedModel),
   };
 }
 
-export function systemOneToDecision(result: any, maps: Record<string, any>, requestedModel: string) {
+export function systemOneToDecision(result: any, maps: Record<string, any>, requestedModel: string, backend: DecisionBackend = JEV_DECISION_BACKEND) {
   const probabilitySet = (probabilities: Record<string, number>) => {
     const pairs = Object.entries(probabilities).map(([key, value]) => [key, Number(value)] as const);
     if (!pairs.length || pairs.some(([, value]) => !Number.isFinite(value) || value < 0 || value > 1)) {
@@ -232,7 +252,7 @@ export function systemOneToDecision(result: any, maps: Record<string, any>, requ
   };
 
   return {
-    model: `jev/${result?.model || requestedModel.replace(/^jev\//, "")}`,
+    model: backend.responseModel(result, requestedModel),
     answers,
     usage,
   };

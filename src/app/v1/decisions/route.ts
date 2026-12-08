@@ -1,6 +1,8 @@
 import { authenticateClient } from "@/lib/auth/client";
 import { env } from "@/lib/env";
+import { randomUUID } from "node:crypto";
 import { callSystemOne, decisionToSystemOne, mapUpstreamError, systemOneToDecision } from "@/lib/jev";
+import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision-routing";
 import { readJson, jsonError } from "@/lib/http";
 import { useDailyBudget } from "@/lib/redis";
 
@@ -38,6 +40,10 @@ export async function POST(request: Request) {
   }
 
   if (body?.stream === true) return jsonError(400, "The Decisions API does not support streaming", "unsupported_parameter");
+
+  if (isOpenRouterDecisionModel(body?.model)) {
+    return runOpenRouterDecision({ requestId: `fr_${randomUUID()}`, clientId: auth.key._id.toString(), body });
+  }
 
   let wire: unknown;
   let maps: Record<string, any>;

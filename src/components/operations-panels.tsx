@@ -290,6 +290,7 @@ function DecisionPlayground({ onDone }: { onDone: (id: string) => void }) {
   const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/decision/models", [{ id: "jev/jev-latest", name: "Jev Latest" }, { id: "jev/jev-preview", name: "Jev Preview" }]);
   const [protocol, setProtocol] = useState<"decisions" | "systemone">("decisions");
   const [model, setModel] = useState("jev/jev-latest");
+  const openRouterSelected = models.find((item) => item.id === model)?.provider === "openrouter";
   const [evidence, setEvidence] = useState("A user reports that the production checkout flow returns a 500 error after payment. They need an urgent fix before today's release.");
   const [question, setQuestion] = useState("Should this be prioritized for an immediate hotfix?");
   const [questionType, setQuestionType] = useState<PlaygroundQuestionType>("predicate");
@@ -340,10 +341,10 @@ function DecisionPlayground({ onDone }: { onDone: (id: string) => void }) {
   const jsonValue = JSON.stringify(decisionBody, null, 2);
   return <div className="playground-layout" aria-label="Jev Decisions playground">
     <section className="play-composer" aria-label="Jev decision request composer">
-      <PlaygroundHeader kicker="JEV DECISIONS" title="Evaluate structured questions" description="Send real evidence to Jev and inspect its native or OpenAI Decisions response." status="Non-streaming API" />
+      <PlaygroundHeader kicker="DECISIONS" title="Evaluate structured questions" description="Send real evidence to a decision model (Jev or OpenRouter) and inspect the typed response." status="Non-streaming API" />
       <div className="play-controls">
-        <label className="play-control">Decision protocol<select className="field" value={protocol} onChange={(event) => { const next = event.target.value as typeof protocol; setProtocol(next); setAdvanced(false); }} disabled={busy}><option value="decisions">OpenAI Decisions · /v1/decisions</option><option value="systemone">Native TypeSafe · /v1/systemone</option></select></label>
-        <label className="play-control">Jev model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+        <label className="play-control">Decision protocol<select className="field" value={openRouterSelected ? "decisions" : protocol} onChange={(event) => { const next = event.target.value as typeof protocol; setProtocol(next); setAdvanced(false); }} disabled={busy}><option value="decisions">OpenAI Decisions · /v1/decisions</option><option value="systemone" disabled={openRouterSelected}>Native TypeSafe · /v1/systemone{openRouterSelected ? " · Jev only" : ""}</option></select></label>
+        <label className="play-control">Decision model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
       </div>
       {!advanced && <div className="play-controls decision-question-controls"><label className="play-control">Question type<select className="field" value={questionType} onChange={(event) => setQuestionType(event.target.value as PlaygroundQuestionType)} disabled={busy}><option value="predicate">Predicate · yes or no</option><option value="choice">Choice · select an option</option><option value="score">Score · ordered levels</option></select></label><div className="decision-type-hint">{questionType === "predicate" ? "Returns a probability for a yes/no answer." : questionType === "choice" ? "Returns a typed option and its probability distribution." : "Returns an expected score; fractional values are preserved."}</div></div>}
       <label className="play-control prompt-control">Evidence<textarea className="field prompt-area decision-evidence" value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder="Add the context Jev should evaluate…" disabled={busy || advanced} /></label>

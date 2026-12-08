@@ -124,6 +124,11 @@ A slot's saved pipeline ID and version come from the Providers page. Requests st
 Official references: [Datalab pipelines](https://documentation.datalab.to/docs/recipes/pipelines/run-pipeline), [Datalab API limits](https://documentation.datalab.to/docs/common/limits). Live-call evidence is recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Jev native and OpenAI Decisions
+### OpenRouter decision models
+
+`POST /v1/decisions` also accepts `perplexity/pplx-decider-v1.3:free` and `perplexity/pplx-decider-flash-v1.3:free`, served by OpenRouter's Decisions API (`POST https://openrouter.ai/api/alpha/decisions`). Requests and answers use the same OpenAI Decisions contract as Jev. Only the `:free` slugs are accepted: the paid slugs return 404 or 402 upstream, and the gateway rejects them before any call. Calls rotate across the configured OpenRouter credentials with the same failover rules as chat. They do not draw on the Jev daily allowance, and `GET /v1/models?type=decision` lists them beside the Jev models. Streaming is not supported. Live probes are recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
+
 
 `POST /v1/systemone` preserves TypeSafe's native `model`, `state`, and named `questions` shape. It accepts `jev-latest` or `jev-preview` and passes the gateway client's key scope while using the server-side TypeSafe key upstream. Experimental assets and box questions are disabled. `GET /v1/systemone/models` discovers names for the authenticated account.
 

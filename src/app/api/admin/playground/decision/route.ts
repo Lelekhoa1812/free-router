@@ -4,20 +4,28 @@ import { decisionToSystemOne, callSystemOne, systemOneToDecision } from "@/lib/j
 import { env } from "@/lib/env";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { useDailyBudget } from "@/lib/redis";
+import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision-routing";
+import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
+import { randomUUID } from "node:crypto";
 
 export const runtime = "nodejs";
 
 export async function GET() {
   if (!await getAdminSession()) return jsonError(401, "Unauthorized", "unauthorized");
-  if (!env.jevKey) return Response.json({ data: [] }, { headers: { "cache-control": "no-store" } });
-  try {
-    const response = await fetch("https://api.typesafe.ai/v1/models", { headers: { authorization: `Bearer ${env.jevKey}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) return jsonError(503, "Jev model discovery is unavailable", "jev_unavailable");
-    const value = await response.json() as any;
-    return Response.json({ data: (value.models || []).map((model: any) => ({ id: `jev/${model.name}`, name: model.name, ...model })) }, { headers: { "cache-control": "no-store" } });
-  } catch {
-    return jsonError(503, "Jev model discovery is unavailable", "jev_unavailable");
+  const openRouter = OPENROUTER_DECISION_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, name: model.label, provider: "openrouter" }));
+  let jev: Array<Record<string, unknown>> = [];
+  if (env.jevKey) {
+    try {
+      const response = await fetch("https://api.typesafe.ai/v1/models", { headers: { authorization: `Bearer ${env.jevKey}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (response.ok) {
+        const value = await response.json() as any;
+        jev = (value.models || []).map((model: any) => ({ id: `jev/${model.name}`, name: model.name, provider: "jev", ...model }));
+      }
+    } catch {
+      jev = [];
+    }
   }
+  return Response.json({ data: [...jev, ...openRouter] }, { headers: { "cache-control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -30,6 +38,10 @@ export async function POST(request: Request) {
   if (protocol !== "decisions" && protocol !== "systemone") return jsonError(400, "protocol must be decisions or systemone", "invalid_request");
   if (!input.body || typeof input.body !== "object" || Array.isArray(input.body)) return jsonError(400, "body must be a JSON object", "invalid_request");
   if (input.body.stream === true) return jsonError(400, "Jev does not support streaming", "unsupported_parameter");
+  if (isOpenRouterDecisionModel(input.body.model)) {
+    if (protocol !== "decisions") return jsonError(400, "OpenRouter decision models use the decisions protocol only", "unsupported_parameter");
+    return runOpenRouterDecision({ requestId: `playground_${randomUUID()}`, clientId: "admin-playground", body: input.body });
+  }
   if (!env.jevKey) return jsonError(503, "Jev is not configured", "jev_unavailable");
 
   let wire: any;

@@ -2,6 +2,7 @@ import { availablePublicModels } from "@/lib/models/availability";
 import { authenticateClient } from "@/lib/auth/client";
 import { env } from "@/lib/env";
 import { availablePublicEmbeddingModels } from "@/lib/models/embedding-availability";
+import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
 import { availablePublicDocumentModels, availablePublicRerankModels } from "@/lib/models/retrieval-availability";
 const noStore = { "cache-control": "no-store" };
 
@@ -15,15 +16,20 @@ export async function GET(request: Request) {
   }
 
   if (type === "decision") {
-    if (!env.jevKey) return Response.json({ object: "list", data: [] }, { headers: noStore });
-    try {
-      const response = await fetch("https://api.typesafe.ai/v1/models", { headers: { authorization: `Bearer ${env.jevKey}` }, cache: "no-store", signal: AbortSignal.timeout(10000) });
-      const result = await response.json() as any;
-      const data = (result.models || []).map((model: any) => ({ id: `jev/${model.name}`, object: "model", created: Math.floor(Date.now() / 1000), owned_by: "jev", ...model }));
-      return Response.json({ object: "list", data: data.filter((model: { id: string }) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
-    } catch {
-      return Response.json({ error: { message: "Jev unavailable", type: "server_error", code: "jev_unavailable" } }, { status: 503, headers: noStore });
+    const now = Math.floor(Date.now() / 1000);
+    const openRouter = OPENROUTER_DECISION_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: "openrouter", name: model.label }));
+    let jev: Array<{ id: string }> = [];
+    if (env.jevKey) {
+      try {
+        const response = await fetch("https://api.typesafe.ai/v1/models", { headers: { authorization: `Bearer ${env.jevKey}` }, cache: "no-store", signal: AbortSignal.timeout(10000) });
+        const result = await response.json() as any;
+        jev = (result.models || []).map((model: any) => ({ id: `jev/${model.name}`, object: "model", created: now, owned_by: "jev", ...model }));
+      } catch {
+        jev = [];
+      }
     }
+    const data = [...jev, ...openRouter].filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id));
+    return Response.json({ object: "list", data }, { headers: noStore });
   }
 
   if (type === "embedding") {
