@@ -134,6 +134,7 @@ export async function probeProviderCredential(provider: ProviderId, secret: stri
   const config = providerConfig(provider);
   if (!config) throw new Error("invalid_provider");
   if (provider === "chandra") return probeChandraPipeline(config.baseUrl, secret, fields);
+  if (provider === "elevenlabs") return probeElevenLabsSubscription(config.baseUrl, secret);
   const url = provider === "openrouter" ? "https://openrouter.ai/api/v1/key" : provider === "google" ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : provider === "fish" ? `${config.baseUrl}/apikey/self` : `${config.baseUrl}/models`;
   const headers: Record<string, string> = provider === "google" ? { "x-goog-api-key": secret } : { authorization: `Bearer ${secret}` };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), cache: "no-store" });
@@ -149,4 +150,10 @@ async function probeChandraPipeline(baseUrl: string, secret: string, fields: Rec
   const latest = typeof body.active_version === "number" ? body.active_version : undefined;
   if (latest !== undefined && Number(fields.version) > latest) return { status: response.status, ok: false, problem: `Version ${fields.version} is not published. The latest published version of this pipeline is ${latest}.` };
   return { status: response.status, ok: true };
+}
+
+/** ElevenLabs' subscription endpoint is free, and proves the key is valid on this account. */
+async function probeElevenLabsSubscription(baseUrl: string, secret: string): Promise<{ status: number; ok: boolean }> {
+  const response = await fetch(`${baseUrl}/v1/user/subscription`, { headers: { "xi-api-key": secret }, signal: AbortSignal.timeout(12000), cache: "no-store" });
+  return { status: response.status, ok: response.ok };
 }

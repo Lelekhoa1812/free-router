@@ -581,6 +581,7 @@ function SpeechPlayground({ onDone }: { onDone: (id: string) => void }) {
   const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/audio/models");
   const speechModels = useMemo(() => audioModelsOf("speech", models), [models]);
   const [model, setModel] = useState("");
+  const selectedIsElevenLabs = speechModels.find((item) => item.id === model)?.provider === "elevenlabs";
   const [input, setInput] = useState("FreeRouter speaks through Fish Audio, with the same key rotation as the API.");
   const [format, setFormat] = useState<SpeechPlaygroundFormat>("mp3");
   const [voice, setVoice] = useState("");
@@ -631,10 +632,10 @@ function SpeechPlayground({ onDone }: { onDone: (id: string) => void }) {
       {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
       {!loading && !speechModels.length && <div className="playground-empty-models"><Volume2 size={18}/><b>No speech models are enabled</b><span>Add a Fish Audio key on the Providers page to enable speech.</span></div>}
       <div className="play-controls embedding-options">
-        <label className="play-control">Format<select className="field" value={format} onChange={(event) => setFormat(event.target.value as SpeechPlaygroundFormat)} disabled={busy}><option value="mp3">MP3</option><option value="wav">WAV</option><option value="opus">Opus</option><option value="pcm">PCM</option></select></label>
-        <label className="play-control">Speed <span className="optional-label">0.5–2 · optional</span><input className="field" type="number" min={0.5} max={2} step={0.05} value={speed} onChange={(event) => setSpeed(event.target.value)} placeholder="Model default" disabled={busy} /></label>
+        <label className="play-control">Format<select className="field" value={format} onChange={(event) => setFormat(event.target.value as SpeechPlaygroundFormat)} disabled={busy}><option value="mp3">MP3</option><option value="wav" disabled={selectedIsElevenLabs}>WAV{selectedIsElevenLabs ? " · Fish only" : ""}</option><option value="opus">Opus</option><option value="pcm">PCM</option></select></label>
+        <label className="play-control">Speed <span className="optional-label">{selectedIsElevenLabs ? "0.7–1.2 · optional" : "0.5–2 · optional"}</span><input className="field" type="number" min={selectedIsElevenLabs ? 0.7 : 0.5} max={selectedIsElevenLabs ? 1.2 : 2} step={0.05} value={speed} onChange={(event) => setSpeed(event.target.value)} placeholder="Model default" disabled={busy} /></label>
       </div>
-      <label className="play-control">Voice model ID <span className="optional-label">Optional · Fish Audio voice</span><input className="field" value={voice} onChange={(event) => setVoice(event.target.value)} placeholder="Fish default voice" disabled={busy} /></label>
+      <label className="play-control">Voice model ID <span className="optional-label">{selectedIsElevenLabs ? "Optional · ElevenLabs voice ID (default: premade Sarah)" : "Optional · Fish Audio voice"}</span><input className="field" value={voice} onChange={(event) => setVoice(event.target.value)} placeholder={selectedIsElevenLabs ? "EXAVITQu4vr4xnSDxMaL" : "Fish default voice"} disabled={busy} /></label>
       <label className="play-control prompt-control">Text to speak<textarea className="field prompt-area" value={input} onChange={(event) => setInput(event.target.value)} maxLength={4096} disabled={busy} /></label>
       <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends {input.length} of 4,096 characters. Provider credentials rotate across healthy Fish slots.<small>{modelsError ? "Model list may be stale" : `${speechModels.length} speech model${speechModels.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !input.trim()}><Volume2 size={15} /> Generate speech</button>}</div>
       {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}

@@ -4,7 +4,8 @@ import { validateSpeechBody } from "@/lib/audio-requests";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { SPEECH_MODEL_BY_ID } from "@/lib/models/audio-catalog";
 import { dispatchProviderRequest, streamWithRelease } from "@/lib/providers/provider-routing";
-import { buildFishSpeechBody, fishSpeech, SPEECH_CONTENT_TYPES } from "@/lib/providers/fish-audio";
+import { checkSpeechForModel, speechCallFor } from "@/lib/providers/audio-models";
+import { SPEECH_CONTENT_TYPES } from "@/lib/providers/fish-audio";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -26,13 +27,14 @@ export async function POST(request: Request) {
   const model = SPEECH_MODEL_BY_ID.get(body.model);
   if (!model || model.status !== "ready") return jsonError(404, "Speech model not found", "model_not_found", requestId, "model");
 
-  const providerBody = buildFishSpeechBody({ text: body.input, voice: body.voice, format: body.response_format, speed: body.speed });
+  const modelError = checkSpeechForModel(model, body);
+  if (modelError) return jsonError(400, modelError.message, modelError.code, requestId, modelError.param);
   const dispatched = await dispatchProviderRequest({
     requestId,
     clientId: "admin-playground",
     protocol: "audio.speech",
     model,
-    call: (credential, signal) => fishSpeech(credential, model.upstream, providerBody, signal),
+    call: speechCallFor(model, body),
   });
   if (!dispatched.ok) return dispatched.response;
 

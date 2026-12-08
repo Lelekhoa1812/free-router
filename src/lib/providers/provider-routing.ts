@@ -77,7 +77,7 @@ export function classifyAudioFailure(status: number, retryAfter?: string): Audio
 
 export interface ProviderModelRef {
   id: string;
-  provider: "fish" | "chandra";
+  provider: "fish" | "chandra" | "elevenlabs";
   upstream: string;
 }
 

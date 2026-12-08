@@ -97,4 +97,22 @@ describe("POST /v1/audio/speech", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(await response.json()).toMatchObject({ error: { code: "invalid_audio_request", message: expect.stringContaining("Reference not found") } });
   });
+
+  it("refuses WAV for ElevenLabs before any provider call, and sends the default voice when none is given", async () => {
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([73, 68, 51]), { status: 200, headers: { "content-type": "audio/mpeg" } }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    mocks.getProviderCredentials.mockResolvedValue([{ provider: "elevenlabs", label: "ElevenLabs 1", slot: 1, secret: "xi-secret", fields: {}, fingerprint: "fp1" }]);
+    const wav = await POST(request({ model: "elevenlabs/eleven_v3", input: "Hi", response_format: "wav" }));
+    expect(wav.status).toBe(400);
+    expect(await wav.json()).toMatchObject({ error: { param: "response_format" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const ok = await POST(request({ model: "elevenlabs/eleven_flash_v2_5", input: "Hello from ElevenLabs." }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("audio/mpeg");
+    await ok.arrayBuffer();
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("https://api.elevenlabs.io/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL?output_format=mp3_44100_128");
+    expect((init.headers as Record<string, string>)["xi-api-key"]).toBe("xi-secret");
+  });
 });

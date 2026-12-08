@@ -4,7 +4,7 @@ import { MAX_UPLOAD_BYTES, parseTranscriptionForm, readBoundedBody } from "@/lib
 import { jsonError, sameOrigin } from "@/lib/http";
 import { TRANSCRIPTION_MODEL_BY_ID } from "@/lib/models/audio-catalog";
 import { dispatchProviderRequest } from "@/lib/providers/provider-routing";
-import { fishTranscribe } from "@/lib/providers/fish-audio";
+import { transcriptionCallFor } from "@/lib/providers/audio-models";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     clientId: "admin-playground",
     protocol: "audio.transcriptions",
     model,
-    call: (credential, signal) => fishTranscribe(credential, model.upstream, input.file, input.language, signal),
+    call: transcriptionCallFor(model, input.file, input.language),
   });
   if (!dispatched.ok) return dispatched.response;
   await dispatched.release();

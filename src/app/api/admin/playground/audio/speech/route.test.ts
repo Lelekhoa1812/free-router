@@ -73,7 +73,10 @@ describe("admin audio playground", () => {
     expect(body.data.map((item: { id: string; kind: string }) => `${item.kind}:${item.id}`)).toEqual([
       "speech:fish/s3-pro-free",
       "speech:fish/s3-pro",
+      "speech:elevenlabs/eleven_v3",
+      "speech:elevenlabs/eleven_flash_v2_5",
       "transcription:fish/transcribe-2-pro",
+      "transcription:elevenlabs/scribe_v2",
     ]);
   });
 });
