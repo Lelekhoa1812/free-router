@@ -9,7 +9,7 @@ This records the dated live probes behind FreeRouter's rerank, document parsing 
 | `POST /v1/rerank` | `nvidia/nvidia/nemotron-3.5-rerank-8b` | `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking` | Direct and route-level live calls ranked the Paris passage first and the banana passage last; `top_n`, `return_documents` and END trimming verified |
 | `POST /v1/rerank` | `nvidia/nvidia/nemotron-3.5-rerank-1b` | `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking` | Same ordering check passed |
 | `POST /v1/documents/parse` | `nvidia/nvidia/nemotron-3.5-parse` | `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse` | Sample JPEG returned 3,258 characters including the CUDA heading and Compute Capability section, `finish_reason: stop`, 677 output tokens. A blank PNG returned 200 |
-| Chat (experimental, not routable) | `nvidia/nvidia/nemotron-3.5-bolt-e4b` | `integrate.api.nvidia.com/v1/chat/completions` | Non-streaming and streaming direct calls returned `ready`. Default thinking answered "9.8 is larger than 9.11" with zero reasoning tokens billed |
+| Chat (`fr-fast` candidate) | `nvidia/nvidia/nemotron-3.5-bolt-e4b` | `integrate.api.nvidia.com/v1/chat/completions` | Non-streaming and streaming direct calls returned `ready`. Default thinking answered "9.8 is larger than 9.11" with zero reasoning tokens billed |
 
 ## Probe results
 
@@ -35,7 +35,7 @@ This records the dated live probes behind FreeRouter's rerank, document parsing 
 - **Relevance is the sigmoid of NVIDIA's logit.** It preserves order, and every observed logit maps into (0, 1).
 - **Invalid keys and unentitled models both return 403 on NVIDIA.** The routing layer treats 401, 402, 403, 404 and 410 as binding-level unavailability for that model, and marks the credential invalid only on 401.
 - **The parse upload limit is 4 MiB.** Vercel caps function request bodies near 4.5 MB, below NVIDIA's 100 MiB multipart limit.
-- **Bolt stays experimental.** The chat route serves only `ready` models, and every `ready` text model must belong to an auto-routing alias. Promoting Bolt would therefore change `fr-auto` traffic, which needs an explicit routing decision. Until then the gateway returns `model_not_found` for it, so the production gateway stream test cannot run.
+- **Bolt is ready in `fr-fast`.** Every ready text model must belong to an auto-routing alias, and the operator chose `fr-fast`. It is the last candidate so existing candidates are preferred. The production gateway checks for this model are in the run recorded below.
 
 ## Not enabled in this release
 
@@ -44,3 +44,7 @@ Image generation (FLUX.3 returned 404 on its documented path), speech recognitio
 ## Reproducing the checks
 
 `node scripts/nvidia-retrieval-smoke.mjs` runs direct NVIDIA checks with the `NVIDIA_NIM_API_KEY_*` values in `.env`. Set `FREEROUTER_BASE_URL` and `FREEROUTER_API_KEY` to run the same checks through a deployed gateway; that mode also covers `/v1/models` discovery, `top_n`, rejection of oversized and non-image uploads, aliases, and the Bolt stream. Route-level live tests run with `FREEROUTER_LIVE_NVIDIA_KEY=<key> pnpm vitest run src/app/v1/rerank src/app/v1/documents`.
+
+## Six-key direct run (8 December 2026)
+
+`NVIDIA_SMOKE_SLOT=1` through `6` ran `scripts/nvidia-retrieval-smoke.mjs` in direct mode against each `.env` key. Every slot passed 13 of 13: both rerank models ranked Paris first and bananas last, parse returned the CUDA and Compute Capability text, and Bolt returned visible content in stream and non-stream modes.

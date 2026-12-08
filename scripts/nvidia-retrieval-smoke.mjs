@@ -120,8 +120,10 @@ function assertRanked(name, json, docs) {
 }
 
 async function directChecks() {
-  const key = nvidiaKeys[0];
-  if (!key) return record('direct: NVIDIA key present', false, 'no NVIDIA_NIM_API_KEY_* in .env');
+  const slot = Number(process.env.NVIDIA_SMOKE_SLOT || 1);
+  const key = process.env[`NVIDIA_NIM_API_KEY_${slot}`]?.trim();
+  if (!key) return record(`direct: NVIDIA_NIM_API_KEY_${slot} present`, false, 'key slot not set in .env');
+  console.log(`direct slot ${slot}`);
 
   for (const model of ['nvidia/nemotron-3.5-rerank-8b', 'nvidia/nemotron-3.5-rerank-1b']) {
     const { value, error, ms } = await timed(() => directRerank(model, { model, query: { text: RELEVANCE_QUERY }, passages: RELEVANCE_DOCS.map((text) => ({ text })), truncate: 'NONE' }, key));
