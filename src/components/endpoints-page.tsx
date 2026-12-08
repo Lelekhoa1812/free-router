@@ -257,8 +257,8 @@ print(transcript.text)`,
     <section className="endpoints-hero">
       <div className="endpoints-hero-copy">
         <span className="endpoints-eyebrow"><BookOpen size={13}/> API REFERENCE <span className="endpoints-eyebrow-dot"/> VERSION 1</span>
-        <h1>One gateway.<br/><span>Three API surfaces.</span></h1>
-        <p>Connect an OpenAI SDK or Cursor once, then use chat and Responses models, Jev decisions, and explicit vector embeddings with the same FreeRouter key.</p>
+        <h1>One gateway.<br/><span>Four API surfaces.</span></h1>
+        <p>Connect an OpenAI SDK or Cursor once, then use chat and Responses models, Jev decisions, explicit vector embeddings, and named reranking or document parsing with the same FreeRouter key.</p>
         <div className="endpoints-base-url"><div><small>BASE URL</small><code>{baseUrl || "https://your-deployment.vercel.app/v1"}</code></div><button className="endpoints-copy" onClick={() => void copy(baseUrl || "https://your-deployment.vercel.app/v1", "Base URL copied")} aria-label="Copy base URL"><Clipboard size={14}/></button></div>
       </div>
       <div className="endpoints-hero-visual" aria-hidden="true"><div className="api-orbit orbit-one"/><div className="api-orbit orbit-two"/><div className="api-core"><Cpu size={24}/></div><span className="api-node node-chat"><MessageSquareText size={15}/></span><span className="api-node node-jev"><Waypoints size={15}/></span><span className="api-node node-vector"><Layers3 size={15}/></span><span className="api-orbit-label label-chat">GENERATE</span><span className="api-orbit-label label-jev">DECIDE</span><span className="api-orbit-label label-vector">EMBED</span></div>
