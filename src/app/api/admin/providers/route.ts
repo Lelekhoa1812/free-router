@@ -48,6 +48,10 @@ export async function POST(request: Request) {
 
     const credential = (await getProviderCredentials(providerId)).find((item) => item.slot === slot);
     if (!credential) return Response.json({ error: "credential_not_found" }, { status: 404 });
+    if (value.action === "reveal") {
+      await db.collection("audit_events").insertOne({ action: "provider_credential_revealed", provider: providerId, slot, fingerprint: String(credential.fingerprint).slice(0, 10), createdAt: new Date() });
+      return Response.json({ secret: credential.secret }, { headers: { "cache-control": "no-store" } });
+    }
     const query = { provider: providerId, fingerprint: credential.fingerprint };
     if (value.action === "pause" || value.action === "resume") {
       await db.collection("credential_health").updateOne(query, { $set: { paused: value.action === "pause", updatedAt: new Date() } }, { upsert: true });

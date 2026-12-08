@@ -30,7 +30,7 @@ describe("admin provider key management", () => {
     mocks.saveProviderCredential.mockResolvedValue({ authStatus: "healthy", fingerprint: "redacted" });
     mocks.getProviderCredentialSlots.mockResolvedValue([{ id: "google", configured: 1, slots: [{ slot: 1, configured: true }] }]);
     mocks.getProviderCredentials.mockResolvedValue([{ provider: "google", slot: 1, secret: "private-upstream-secret", fingerprint: "fingerprint" }]);
-    mocks.getDb.mockResolvedValue({ collection: vi.fn(() => ({ updateOne: vi.fn().mockResolvedValue({}) })) });
+    mocks.getDb.mockResolvedValue({ collection: vi.fn(() => ({ updateOne: vi.fn().mockResolvedValue({}), insertOne: vi.fn().mockResolvedValue({}) })) });
   });
 
   it("requires an admin session and never returns provider secret values", async () => {
@@ -40,6 +40,21 @@ describe("admin provider key management", () => {
     const body = await response.text();
     expect(response.status).toBe(200);
     expect(body).not.toContain("private-upstream-secret");
+  });
+
+  it("reveals a stored secret on an explicit request, uncached and audited", async () => {
+    const response = await POST(request({ provider: "google", slot: 1, action: "reveal" }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ secret: "private-upstream-secret" });
+    const db = await mocks.getDb.mock.results[0].value;
+    expect(db.collection).toHaveBeenCalledWith("audit_events");
+  });
+
+  it("does not reveal an empty slot", async () => {
+    const response = await POST(request({ provider: "google", slot: 2, action: "reveal" }));
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("private-upstream-secret");
   });
 
   it("probes and saves a submitted secret without echoing it", async () => {

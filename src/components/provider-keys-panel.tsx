@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, KeyRound, Plus, Radio, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Eye, EyeOff, KeyRound, Plus, Radio, RefreshCw, Trash2, X } from "lucide-react";
 import { ProviderMark } from "@/components/provider-mark";
 
 type DuplicateSlotRef = { provider: string; providerLabel: string; slot: number; label: string | null };
@@ -21,6 +21,8 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
   const [editing, setEditing] = useState<{ provider: Provider; slot: Slot } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
   const [renaming, setRenaming] = useState<{ providerId: string; slot: number; value: string; initial: string } | null>(null);
   const [renamingBusy, setRenamingBusy] = useState(false);
   const renameGuardRef = useRef(false);
@@ -76,6 +78,24 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
     }
   }
 
+  function closeEditor() {
+    setEditing(null);
+    setRevealedSecret(null);
+  }
+
+  async function toggleReveal(provider: Provider, slot: Slot) {
+    if (revealedSecret !== null) { setRevealedSecret(null); return; }
+    if (revealing) return;
+    setRevealing(true); setError("");
+    try {
+      const response = await fetch("/api/admin/providers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: provider.id, slot: slot.slot, action: "reveal" }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || typeof result.secret !== "string") { setError("Could not reveal the stored key."); return; }
+      setRevealedSecret(result.secret);
+    } catch { setError("Could not reach FreeRouter. Try again."); }
+    finally { setRevealing(false); }
+  }
+
   async function save(formData: FormData) {
     if (!editing || saving) return;
     setSaving(true); setError("");
@@ -83,7 +103,7 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
       const response = await fetch("/api/admin/providers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: editing.provider.id, slot: editing.slot.slot, action: "save", label: formData.get("label"), secret: formData.get("secret") }) });
       const result = await response.json();
       if (!response.ok) { setError(result.error || "Could not save provider key."); return; }
-      setEditing(null); await onRefresh();
+      closeEditor(); await onRefresh();
       onToast(result.health === "healthy" ? "Provider key saved and verified" : `Provider key saved · authentication status: ${result.health}`);
     } catch { setError("Could not reach FreeRouter. Try again."); }
     finally { setSaving(false); }
@@ -140,8 +160,8 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
       </article>)}</div>
     </section>
     {editing && <div className="modal-backdrop" role="presentation"><section className="modal panel provider-key-modal" role="dialog" aria-modal="true" aria-labelledby="provider-key-title">
-      <div className="modal-title"><div><h2 id="provider-key-title">{editing.slot.configured ? "Replace provider key" : "Add provider key"}</h2><p>{editing.provider.label} · slot {editing.slot.slot}</p></div><button className="icon-button" type="button" aria-label="Close" onClick={() => setEditing(null)}><X size={17}/></button></div>
-      <form action={save}><label>Slot label <small>Optional</small></label><input className="field" name="label" maxLength={80} defaultValue={editing.slot.label || ""} placeholder={`${editing.provider.label} account ${editing.slot.slot}`}/><label>Provider API key</label><input className="field" name="secret" type="password" autoComplete="new-password" minLength={1} maxLength={8192} placeholder="Paste the provider key" required/><p className="provider-key-disclosure">FreeRouter checks provider authentication, then encrypts the value before storing it. The secret is never returned to the browser after saving.</p>{error && <p className="error-text" role="alert">{error}</p>}<button className="button primary full" type="submit" disabled={saving}>{saving ? <><RefreshCw size={14} className="spin"/> Checking and saving…</> : <><Check size={14}/> Verify and save</>}</button></form>
+      <div className="modal-title"><div><h2 id="provider-key-title">{editing.slot.configured ? "Replace provider key" : "Add provider key"}</h2><p>{editing.provider.label} · slot {editing.slot.slot}</p></div><button className="icon-button" type="button" aria-label="Close" onClick={closeEditor}><X size={17}/></button></div>
+      <form action={save}><label>Slot label <small>Optional</small></label><input className="field" name="label" maxLength={80} defaultValue={editing.slot.label || ""} placeholder={`${editing.provider.label} account ${editing.slot.slot}`}/>{editing.slot.configured && <><label>Stored key</label><div className="provider-key-reveal"><input className="field" readOnly type="text" spellCheck={false} aria-label="Stored provider key" value={revealedSecret ?? ""} placeholder="Hidden until you reveal it"/><button className="button small-button" type="button" disabled={revealing} onClick={() => void toggleReveal(editing.provider, editing.slot)}>{revealing ? <RefreshCw size={14} className="spin"/> : revealedSecret === null ? <Eye size={14}/> : <EyeOff size={14}/>}{revealedSecret === null ? "Reveal" : "Hide"}</button></div></>}<label>Provider API key</label><input className="field" name="secret" type="password" autoComplete="new-password" minLength={1} maxLength={8192} placeholder="Paste the provider key" required/><p className="provider-key-disclosure">FreeRouter checks provider authentication, then encrypts the value before storing it. A saved key can be revealed here on demand; it is never written to logs.</p>{error && <p className="error-text" role="alert">{error}</p>}<button className="button primary full" type="submit" disabled={saving}>{saving ? <><RefreshCw size={14} className="spin"/> Checking and saving…</> : <><Check size={14}/> Verify and save</>}</button></form>
     </section></div>}
   </>;
 }
