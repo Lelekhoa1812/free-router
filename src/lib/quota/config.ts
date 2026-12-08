@@ -60,6 +60,7 @@ const PROVIDER_IDS = [
   "fish",
   "chandra",
   "elevenlabs",
+  "apinex",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -167,6 +168,12 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
     scope: "model",
     timeZone: "UTC",
     limits: {},
+  },
+  apinex: {
+    scope: "model",
+    timeZone: "UTC",
+    // APInex states 15 requests per minute per account; the 9 slots are summed conservatively per model.
+    limits: { rpm: 15 },
   },
   fish: {
     scope: "model",

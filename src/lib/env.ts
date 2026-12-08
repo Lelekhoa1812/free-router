@@ -29,6 +29,7 @@ export const env = {
     { id: "fish", label: "Fish Audio", envPrefix: "FISH_AUDIO_API_KEY_", baseUrl: "https://api.fish.audio", count: 9 },
     { id: "chandra", label: "Chandra OCR", envPrefix: "CHANDRA_OCR_API_", baseUrl: "https://www.datalab.to/api/v1", count: 9 },
     { id: "elevenlabs", label: "ElevenLabs", envPrefix: "ELEVENLABS_API_KEY_", baseUrl: "https://api.elevenlabs.io", count: 9 },
+    { id: "apinex", label: "APInex", envPrefix: "APInex_API_KEY_", baseUrl: "https://api.apinex.bond/v1", count: 9 },
   ] as const,
   jevKey: process.env.JEV_TYPESAFE_API_KEY,
   smtpHost: process.env.SMTP_HOST,

@@ -14,6 +14,7 @@ const PROVIDER_LOGOS = {
   fish: { src: "/brand/providers/fish-audio.svg", width: 96, height: 96 },
   chandra: { src: "/brand/providers/chandra-ocr.svg", width: 96, height: 96 },
   elevenlabs: { src: "/brand/providers/elevenlabs.svg", width: 96, height: 96 },
+  apinex: { src: "/brand/providers/apinex.png", width: 96, height: 96 },
 } as const;
 
 type ProviderId = keyof typeof PROVIDER_LOGOS;
