@@ -69,3 +69,33 @@ export function buildTranscriptionPlaygroundForm(file: File, model: string, lang
   if (language.trim()) form.append("language", language.trim());
   return form;
 }
+
+export function splitPlaygroundDocuments(value: string): string[] {
+  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+export function buildRerankPlaygroundBody(model: string, query: string, documents: string[], topN: string, truncate: "NONE" | "END") {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete rerank model; aliases are not supported.");
+  if (!query.trim()) throw new Error("Enter the query to rank against.");
+  if (documents.length === 0) throw new Error("Enter at least one passage, one per line.");
+  const body: { model: string; query: string; documents: string[]; top_n?: number; truncate: "NONE" | "END"; return_documents: boolean } = { model, query: query.trim(), documents, truncate, return_documents: true };
+  if (topN.trim()) {
+    const parsed = Number(topN);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > documents.length) throw new Error(`Top results must be a whole number from 1 to ${documents.length}.`);
+    body.top_n = parsed;
+  }
+  return body;
+}
+
+export function buildDocumentPlaygroundForm(file: File, model: string, maxOutputTokens: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete document model; aliases are not supported.");
+  const form = new FormData();
+  form.append("model", model);
+  form.append("file", file, file.name || "page");
+  if (maxOutputTokens.trim()) {
+    const parsed = Number(maxOutputTokens);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 9000) throw new Error("Output tokens must be a whole number from 1 to 9000.");
+    form.append("max_output_tokens", String(parsed));
+  }
+  return form;
+}

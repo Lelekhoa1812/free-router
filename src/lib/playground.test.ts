@@ -66,3 +66,30 @@ describe("audio playground request builders", () => {
     expect(() => buildTranscriptionPlaygroundForm(file, "fr-auto", "")).toThrow(/concrete transcription model/);
   });
 });
+
+import { buildDocumentPlaygroundForm, buildRerankPlaygroundBody, splitPlaygroundDocuments } from "@/lib/playground";
+
+describe("retrieval playground request builders", () => {
+  it("splits passages one per line and drops blank lines", () => {
+    expect(splitPlaygroundDocuments("Paris\r\n\n  Lyon  \n")).toEqual(["Paris", "Lyon"]);
+  });
+
+  it("builds a rerank body with explicit model, bounded top_n and returned document text", () => {
+    expect(buildRerankPlaygroundBody("nvidia/nvidia/nemotron-3.5-rerank-8b", " capital ", ["a", "b"], "1", "END")).toEqual({
+      model: "nvidia/nvidia/nemotron-3.5-rerank-8b", query: "capital", documents: ["a", "b"], top_n: 1, truncate: "END", return_documents: true,
+    });
+    expect(() => buildRerankPlaygroundBody("fr-auto", "q", ["a"], "", "NONE")).toThrow(/concrete rerank model/);
+    expect(() => buildRerankPlaygroundBody("nvidia/nvidia/nemotron-3.5-rerank-8b", "q", ["a"], "2", "NONE")).toThrow(/from 1 to 1/);
+    expect(() => buildRerankPlaygroundBody("nvidia/nvidia/nemotron-3.5-rerank-8b", "", ["a"], "", "NONE")).toThrow(/query/);
+  });
+
+  it("builds a page upload form with an optional token budget", () => {
+    const page = new File([new Uint8Array([1])], "page.png", { type: "image/png" });
+    const form = buildDocumentPlaygroundForm(page, "nvidia/nvidia/nemotron-3.5-parse", "2048");
+    expect(form.get("model")).toBe("nvidia/nvidia/nemotron-3.5-parse");
+    expect(form.get("max_output_tokens")).toBe("2048");
+    expect((form.get("file") as File).name).toBe("page.png");
+    expect(buildDocumentPlaygroundForm(page, "nvidia/nvidia/nemotron-3.5-parse", "").has("max_output_tokens")).toBe(false);
+    expect(() => buildDocumentPlaygroundForm(page, "nvidia/nvidia/nemotron-3.5-parse", "9500")).toThrow(/1 to 9000/);
+  });
+});

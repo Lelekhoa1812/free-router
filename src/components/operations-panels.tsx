@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowDownToLine, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, Gauge, HardDrive, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, HardDrive, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
 const ATLAS_FREE_CAPACITY = 512 * MB;
@@ -129,7 +129,7 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings" | "audio";
+type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
@@ -138,10 +138,12 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-chat" aria-selected={mode === "chat"} aria-controls="play-panel" className={mode === "chat" ? "active" : ""} onClick={() => setMode("chat")}><Code2 size={14} /> Chat & Responses <span>LLM</span></button>
       <button type="button" role="tab" id="play-tab-decisions" aria-selected={mode === "decisions"} aria-controls="play-panel" className={mode === "decisions" ? "active" : ""} onClick={() => setMode("decisions")}><Sparkles size={14} /> Decisions <span>Jev</span></button>
       <button type="button" role="tab" id="play-tab-embeddings" aria-selected={mode === "embeddings"} aria-controls="play-panel" className={mode === "embeddings" ? "active" : ""} onClick={() => setMode("embeddings")}><Layers3 size={14} /> Embeddings <span>Vectors</span></button>
+      <button type="button" role="tab" id="play-tab-rerank" aria-selected={mode === "rerank"} aria-controls="play-panel" className={mode === "rerank" ? "active" : ""} onClick={() => setMode("rerank")}><ArrowDownUp size={14} /> Rerank <span>Retrieval</span></button>
+      <button type="button" role="tab" id="play-tab-documents" aria-selected={mode === "documents"} aria-controls="play-panel" className={mode === "documents" ? "active" : ""} onClick={() => setMode("documents")}><FileText size={14} /> Documents <span>Parse</span></button>
       <button type="button" role="tab" id="play-tab-audio" aria-selected={mode === "audio"} aria-controls="play-panel" className={mode === "audio" ? "active" : ""} onClick={() => setMode("audio")}><AudioLines size={14} /> Audio <span>Speech</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -429,6 +431,126 @@ function EmbeddingPlayground({ onDone }: { onDone: (id: string) => void }) {
     <ServiceInspector title="Embedding inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id || result?.requestId} output={summary}>
       {result && <div className="embedding-result-summary"><div><span>Vectors</span><b>{result.data?.length ?? "—"}</b></div><div><span>Dimensions</span><b>{dimensionCount ?? (encoding === "base64" ? "base64" : "—")}</b></div><div><span>Input tokens</span><b>{result.usage?.prompt_tokens ?? result.usage?.total_tokens ?? "—"}</b></div><button type="button" className="text-button" onClick={() => void copyVector()} disabled={!vector}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? "Copied vector" : "Copy first vector"}</button></div>}
       {result && <details className="embedding-raw"><summary>Inspect raw OpenAI response</summary><pre>{JSON.stringify(result, null, 2)}</pre></details>}
+    </ServiceInspector>
+  </div>;
+}
+
+function RerankPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/rerank/models");
+  const [model, setModel] = useState("");
+  const [query, setQuery] = useState("Which city is the capital of France?");
+  const [passages, setPassages] = useState("Lyon is known for its cuisine and Roman-era history.\nParis is the capital and largest city of France.\nBananas are a good source of potassium.");
+  const [topN, setTopN] = useState("");
+  const [truncate, setTruncate] = useState<"NONE" | "END">("NONE");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to rank");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+  const documents = useMemo(() => splitPlaygroundDocuments(passages), [passages]);
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Scoring passages with the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload = buildRerankPlaygroundBody(model, query, documents, topN, truncate);
+      const response = await fetch("/api/admin/playground/rerank", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Rerank request failed (${response.status})`);
+      const durationMs = Date.now() - started;
+      setResult({ ...data, durationMs, model: data?.model || model, provider: models.find((item) => item.id === model)?.provider || "nvidia" });
+      setPhase("Ranking completed"); onDone(data?.request_id || "rerank-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Rerank request failed."); setPhase("Ranking failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const ranked: Array<{ index: number; relevance_score: number; document?: { text: string } }> = result?.results ?? [];
+  const summary = result ? JSON.stringify({ object: result.object, model: result.model, results: ranked.map((row) => ({ index: row.index, relevance_score: row.relevance_score })), usage: result.usage }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Rerank playground">
+    <section className="play-composer" aria-label="Rerank request composer">
+      <PlaygroundHeader kicker="RERANKING" title="Order passages for a query" description="Each passage is scored against the query by one explicit model. Passages are entered one per line and keep their input order in the results." status="Non-streaming API" />
+      <label className="play-control embedding-model-control">Rerank model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading rerank models…" : "Select a rerank model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><ArrowDownUp size={18}/><b>No rerank models are enabled</b><span>Rerank models appear once a healthy NVIDIA credential is configured on the Providers page.</span></div>}
+      <label className="play-control prompt-control">Query<input className="field" value={query} onChange={(event) => setQuery(event.target.value)} disabled={busy} /></label>
+      <label className="play-control prompt-control">Passages <span className="optional-label">One per line · {documents.length} passage{documents.length === 1 ? "" : "s"}</span><textarea className="field prompt-area embedding-input" value={passages} onChange={(event) => setPassages(event.target.value)} disabled={busy} /></label>
+      <div className="play-controls embedding-options">
+        <label className="play-control">Top results <span className="optional-label">Optional</span><input className="field" type="number" min={1} max={Math.max(1, documents.length)} step={1} value={topN} onChange={(event) => setTopN(event.target.value)} placeholder="All passages" disabled={busy} /></label>
+        <label className="play-control">Passages over the window<select className="field" value={truncate} onChange={(event) => setTruncate(event.target.value as "NONE" | "END")} disabled={busy}><option value="NONE">Reject with 400</option><option value="END">Trim to fit</option></select></label>
+      </div>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends {documents.length} passage{documents.length === 1 ? "" : "s"} and one query. Provider quota is used.<small>{modelsError ? "Model list may be stale" : `${models.length} rerank model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !query.trim() || documents.length === 0}><ArrowDownUp size={15} /> Rank passages</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Rerank inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {result && <div className="embedding-result-summary"><div><span>Results</span><b>{ranked.length}</b></div><div><span>Top score</span><b>{ranked[0] ? ranked[0].relevance_score.toFixed(3) : "—"}</b></div><div><span>Prompt tokens</span><b>{result.usage?.total_tokens ?? "—"}</b></div></div>}
+      {ranked.length > 0 && <ol className="rerank-results" aria-label="Ranked passages">{ranked.map((row, rank) => <li key={`${row.index}-${rank}`}><span className="rerank-rank">#{rank + 1}</span><span className="rerank-score">{row.relevance_score.toFixed(3)}</span><span className="rerank-text">{row.document?.text ?? `Passage ${row.index + 1}`}</span><small>Input {row.index + 1}</small></li>)}</ol>}
+    </ServiceInspector>
+  </div>;
+}
+
+function DocumentPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/documents/models");
+  const [model, setModel] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [maxTokens, setMaxTokens] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Choose a page image");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+  const maxBytes = 4 * 1024 * 1024;
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model || !file) return;
+    if (file.size > maxBytes) { setError("The page must be 4 MiB or smaller. Export it as a smaller JPEG and try again."); return; }
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Parsing the page through the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const form = buildDocumentPlaygroundForm(file, model, maxTokens);
+      const response = await fetch("/api/admin/playground/documents", { method: "POST", headers: { accept: "application/json" }, body: form, signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Document request failed (${response.status})`);
+      const durationMs = Date.now() - started;
+      setResult({ ...data, durationMs, model: data?.model || model, provider: models.find((item) => item.id === model)?.provider || "nvidia" });
+      setPhase("Parsing completed"); onDone(data?.request_id || "document-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Document request failed."); setPhase("Parsing failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const summary = result ? JSON.stringify({ object: result.object, model: result.model, finish_reason: result.finish_reason, usage: result.usage }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Document parsing playground">
+    <section className="play-composer" aria-label="Document parsing request composer">
+      <PlaygroundHeader kicker="DOCUMENT PARSING" title="Extract Markdown from a page" description="Upload one PNG or JPEG page (up to 4 MiB). The content keeps NVIDIA's layout tokens, exactly as the API returns it." status="Multipart upload" />
+      <label className="play-control embedding-model-control">Document model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading document models…" : "Select a document model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><FileText size={18}/><b>No document models are enabled</b><span>Document parsing appears once a healthy NVIDIA credential is configured on the Providers page.</span></div>}
+      <label className="play-control">Page image<input className="field" type="file" accept="image/png,image/jpeg" disabled={busy} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(""); }} />{file && <span className="optional-label">{file.name} · {(file.size / 1024).toFixed(0)} KiB</span>}</label>
+      <label className="play-control">Maximum output tokens <span className="optional-label">Optional · 1–9000, default 9000</span><input className="field" type="number" min={1} max={9000} step={1} value={maxTokens} onChange={(event) => setMaxTokens(event.target.value)} placeholder="Use the default" disabled={busy} /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> The page is sent once to the selected model. Its type is checked from the file bytes.<small>{modelsError ? "Model list may be stale" : `${models.length} document model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !file}><FileText size={15} /> Parse page</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Document inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {result && <div className="embedding-result-summary"><div><span>Finish</span><b>{result.finish_reason ?? "—"}</b></div><div><span>Output tokens</span><b>{result.usage?.output_tokens ?? "—"}</b></div><div><span>Characters</span><b>{typeof result.content === "string" ? result.content.length : "—"}</b></div></div>}
+      {typeof result?.content === "string" && <div className="audio-transcript"><b>Parsed content</b><pre className="document-content">{result.content}</pre></div>}
     </ServiceInspector>
   </div>;
 }
