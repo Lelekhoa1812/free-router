@@ -110,6 +110,21 @@ describe("dispatchFishAudio", () => {
     expect(bindingUpdate[1].$set.cooldownUntil).toBeInstanceOf(Date);
   });
 
+  it("reaches a funded credential even after several zero-balance keys have failed", async () => {
+    mocks.getProviderCredentials.mockResolvedValue([2, 3, 4, 5, 6, 1].map(credential));
+    const creditError = () => new AudioProviderError("Fish Audio transcription failed", 402, "upstream_402", "Insufficient API credit");
+    const call = vi.fn()
+      .mockRejectedValueOnce(creditError())
+      .mockRejectedValueOnce(creditError())
+      .mockRejectedValueOnce(creditError())
+      .mockRejectedValueOnce(creditError())
+      .mockRejectedValueOnce(creditError())
+      .mockResolvedValueOnce("funded");
+    const result = await dispatchFishAudio(input(call));
+    expect(result).toMatchObject({ ok: true, value: "funded", credential: { slot: 1 } });
+    expect(call).toHaveBeenCalledTimes(6);
+  });
+
   it("stops at once on a request error from Fish, without touching other credentials", async () => {
     const call = vi.fn().mockRejectedValue(new AudioProviderError("Fish Audio speech synthesis failed", 400, "upstream_400", "Reference not found"));
     const result = await dispatchFishAudio(input(call));

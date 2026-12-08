@@ -5,7 +5,7 @@ import { getProviderCredentials, type ProviderCredential } from "@/lib/providers
 import { AudioProviderError, type FishCredential } from "@/lib/providers/fish-audio";
 import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
 
-export const AUDIO_MAX_ATTEMPTS = 3;
+export const AUDIO_MAX_ATTEMPTS = 9;
 export const AUDIO_ATTEMPT_MS = 280_000;
 export const AUDIO_TOTAL_MS = 290_000;
 
