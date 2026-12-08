@@ -18,7 +18,7 @@ const speech = await fetch(`${appUrl}/v1/audio/speech`, {
     response_format: 'mp3',
   }),
 });
-results.speech = { status: speech.status, contentType: speech.headers.get('content-type'), resolvedModel: speech.headers.get('x-freerouter-resolved-model') };
+results.speech = { status: speech.status, contentType: speech.headers.get('content-type'), resolvedModel: speech.headers.get('x-freerouter-resolved-model'), accountSlot: speech.headers.get('x-freerouter-account-slot') };
 if (speech.ok) {
   const started = Date.now();
   const reader = speech.body.getReader();
@@ -42,7 +42,7 @@ if (speech.ok) {
   form.append('language', 'en');
   const transcription = await fetch(`${appUrl}/v1/audio/transcriptions`, { method: 'POST', headers, body: form });
   const body = await transcription.json().catch(() => ({}));
-  results.transcription = { status: transcription.status, resolvedModel: transcription.headers.get('x-freerouter-resolved-model'), text: body.text, duration: body.duration, language: body.language };
+  results.transcription = { status: transcription.status, resolvedModel: transcription.headers.get('x-freerouter-resolved-model'), accountSlot: transcription.headers.get('x-freerouter-account-slot'), text: body.text, duration: body.duration, language: body.language };
 }
 
 const badKey = await fetch(`${appUrl}/v1/audio/speech`, {
@@ -56,5 +56,13 @@ const unknownModel = await fetch(`${appUrl}/v1/audio/speech`, {
   body: JSON.stringify({ model: 'fr-auto', input: 'Hi' }),
 });
 results.negative = { invalidKey: badKey.status, unknownModel: unknownModel.status };
+
+const rotation = [];
+for (let i = 0; i < 6; i += 1) {
+  const response = await fetch(`${appUrl}/v1/audio/speech`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'fish/s3-pro-free', input: `Rotation check ${i + 1}.` }) });
+  rotation.push({ status: response.status, accountSlot: response.headers.get('x-freerouter-account-slot') });
+  await response.arrayBuffer();
+}
+results.rotation = rotation;
 
 console.log(JSON.stringify(results, null, 2));

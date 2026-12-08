@@ -63,6 +63,7 @@ describe("fishTranscribe", () => {
     const form = init.body as FormData;
     expect(form.get("audio")).toBeInstanceOf(File);
     expect(form.get("language")).toBe("en");
+    expect(form.get("diarize")).toBe("false");
   });
 
   it("rejects a response without transcript text", async () => {

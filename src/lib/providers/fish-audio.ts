@@ -71,6 +71,7 @@ export async function fishTranscribe(credential: FishCredential, upstreamModel: 
   const form = new FormData();
   form.append("audio", file, file.name || "audio");
   if (language) form.append("language", language);
+  form.append("diarize", "false");
   const response = await fetch(`${FISH_AUDIO_BASE_URL}/v1/asr`, {
     method: "POST",
     headers: { authorization: `Bearer ${credential.secret}`, model: upstreamModel },

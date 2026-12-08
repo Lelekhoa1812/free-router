@@ -94,7 +94,7 @@ export async function POST(request: Request) {
   await dispatched.release();
 
   const transcript = dispatched.value;
-  const headers = { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id };
+  const headers = { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id, "x-freerouter-account-slot": String(dispatched.credential.slot) };
   if (responseFormat === "text") return new Response(transcript.text, { headers: { ...headers, "content-type": "text/plain; charset=utf-8" } });
   return Response.json({
     text: transcript.text,

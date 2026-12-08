@@ -78,6 +78,7 @@ export async function POST(request: Request) {
       "content-type": audio.contentType ?? SPEECH_CONTENT_TYPES[body.response_format],
       "x-request-id": requestId,
       "x-freerouter-resolved-model": model.id,
+      "x-freerouter-account-slot": String(dispatched.credential.slot),
     },
   });
 }
