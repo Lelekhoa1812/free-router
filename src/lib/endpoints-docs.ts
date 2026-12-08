@@ -4,7 +4,7 @@ export type EndpointDoc = {
   title: string;
   description: string;
   auth: "client" | "admin";
-  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "chat/responses";
+  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "chat/responses";
 };
 
 export const ENDPOINT_DOCS = {
@@ -32,6 +32,10 @@ export const ENDPOINT_DOCS = {
     { method: "POST", path: "/v1/rerank", title: "Rerank documents", description: "Scores passages against a query with one named reranking model and returns them ordered by relevance.", auth: "client", scope: "rerank" },
     { method: "GET", path: "/v1/models?type=document", title: "Discover document models", description: "Lists document parsing model IDs that have a healthy NVIDIA credential and that this key may use.", auth: "client", scope: "documents" },
     { method: "POST", path: "/v1/documents/parse", title: "Parse a document page", description: "Extracts Markdown with layout tokens from one PNG or JPEG page uploaded as multipart form data.", auth: "client", scope: "documents" },
+  ] satisfies EndpointDoc[],
+  audio: [
+    { method: "POST", path: "/v1/audio/speech", title: "Text to speech", description: "Streams Fish Audio speech for one named speech model as MP3, WAV, Opus, or PCM. Audio starts playing as it is generated.", auth: "client", scope: "audio" },
+    { method: "POST", path: "/v1/audio/transcriptions", title: "Speech to text", description: "Transcribes one uploaded audio file (up to 4 MiB) with a named transcription model and returns plain text.", auth: "client", scope: "audio" },
   ] satisfies EndpointDoc[],
 } as const;
 

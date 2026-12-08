@@ -45,3 +45,27 @@ export function buildEmbeddingPlaygroundBody(model: string, input: string | stri
   }
   return body;
 }
+
+export type SpeechPlaygroundFormat = "mp3" | "wav" | "opus" | "pcm";
+
+export function buildSpeechPlaygroundBody(model: string, input: string, format: SpeechPlaygroundFormat, voice: string, speed: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete speech model; aliases are not supported.");
+  if (!input.trim()) throw new Error("Enter the text to speak.");
+  const body: { model: string; input: string; response_format: SpeechPlaygroundFormat; voice?: string; speed?: number } = { model, input, response_format: format };
+  if (voice.trim()) body.voice = voice.trim();
+  if (speed.trim()) {
+    const parsedSpeed = Number(speed);
+    if (!Number.isFinite(parsedSpeed) || parsedSpeed < 0.5 || parsedSpeed > 2) throw new Error("Speed must be between 0.5 and 2.");
+    body.speed = parsedSpeed;
+  }
+  return body;
+}
+
+export function buildTranscriptionPlaygroundForm(file: File, model: string, language: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete transcription model; aliases are not supported.");
+  const form = new FormData();
+  form.append("file", file, file.name || "audio");
+  form.append("model", model);
+  if (language.trim()) form.append("language", language.trim());
+  return form;
+}

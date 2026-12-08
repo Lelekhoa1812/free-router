@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Activity, ArrowUpRight, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, KeyRound, Layers3, MessageSquareText, Sparkles, Waypoints } from "lucide-react";
+import { Activity, ArrowUpRight, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, KeyRound, Layers3, MessageSquareText, Mic, Sparkles, Waypoints } from "lucide-react";
 import { DOCUMENTED_EMBEDDING_POLICY, ENDPOINT_DOCS, type EndpointDoc } from "@/lib/endpoints-docs";
 import { EMBEDDING_MODELS } from "@/lib/models/embedding-catalog";
 import { DOCUMENT_MODELS, RERANK_MODELS } from "@/lib/models/retrieval-catalog";
+import { SPEECH_MODELS, TRANSCRIPTION_MODELS } from "@/lib/models/audio-catalog";
 
-type Section = "llm" | "decisions" | "embeddings" | "retrieval";
+type Section = "llm" | "decisions" | "embeddings" | "retrieval" | "audio";
 type Language = "curl" | "typescript" | "python";
 
 export function EndpointsPage() {
@@ -167,6 +168,67 @@ response = requests.post(
 )
 print(response.json()["results"][0])`,
       },
+      audio: {
+        curl: `curl ${url}/audio/speech -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "Content-Type: application/json" -d '{"model":"fish/s3-pro-free","input":"Hello from FreeRouter.","response_format":"mp3"}' --output speech.mp3`,
+        typescript: `import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: process.env.FREEROUTER_API_KEY,
+  baseURL: "${url}",
+});
+
+// Choose one concrete speech model from the list below.
+const speech = await client.audio.speech.create({
+  model: "fish/s3-pro-free",
+  input: "Hello from FreeRouter.",
+  response_format: "mp3",
+});
+await fs.promises.writeFile("speech.mp3", Buffer.from(await speech.arrayBuffer()));`,
+        python: `from openai import OpenAI
+
+client = OpenAI(
+    api_key="<FREEROUTER_API_KEY>",
+    base_url="${url}",
+)
+
+# Choose one concrete speech model from the list below.
+speech = client.audio.speech.create(
+    model="fish/s3-pro-free",
+    input="Hello from FreeRouter.",
+    response_format="mp3",
+)
+speech.write_to_file("speech.mp3")`,
+      },
+      audioTranscription: {
+        curl: `curl ${url}/audio/transcriptions -H "Authorization: Bearer \$FREEROUTER_API_KEY" -F "model=fish/transcribe-2-pro" -F "file=@clip.mp3"`,
+        typescript: `import fs from "node:fs";
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: process.env.FREEROUTER_API_KEY,
+  baseURL: "${url}",
+});
+
+// Choose one concrete transcription model from the list below. Uploads are limited to 4 MiB.
+const transcript = await client.audio.transcriptions.create({
+  model: "fish/transcribe-2-pro",
+  file: fs.createReadStream("clip.mp3"),
+});
+console.log(transcript.text);`,
+        python: `from openai import OpenAI
+
+client = OpenAI(
+    api_key="<FREEROUTER_API_KEY>",
+    base_url="${url}",
+)
+
+# Choose one concrete transcription model from the list below. Uploads are limited to 4 MiB.
+transcript = client.audio.transcriptions.create(
+    model="fish/transcribe-2-pro",
+    file=open("clip.mp3", "rb"),
+)
+print(transcript.text)`,
+      },
     };
   }, [baseUrl]);
 
@@ -175,6 +237,7 @@ print(response.json()["results"][0])`,
     { id: "decisions" as Section, label: "Jev decisions", eyebrow: "DECISION MODELS", title: "Ask Jev to decide", detail: "Run named questions against evidence through either OpenAI Decisions or the native TypeSafe System One contract.", icon: Waypoints },
     { id: "embeddings" as Section, label: "Embeddings", eyebrow: "VECTOR REPRESENTATIONS", title: "Embed with a named model", detail: "Embedding models are selected explicitly by model ID. This endpoint never uses fr-auto or another routing alias.", icon: Layers3 },
     { id: "retrieval" as Section, label: "Rerank & parse", eyebrow: "RETRIEVAL MODELS", title: "Rerank and parse with named models", detail: "Reranking orders candidate passages for a query. Document parsing extracts Markdown from one page image. Both take an explicit model ID and never use an alias.", icon: Layers3 },
+    { id: "audio" as Section, label: "Speech & transcription", eyebrow: "AUDIO MODELS", title: "Speak and transcribe with named models", detail: "Text to speech streams Fish Audio output. Speech to text returns a transcript for one uploaded file. Both take an explicit model ID and never use an alias.", icon: AudioLines },
   ];
 
   const current = sections.find((item) => item.id === section)!;
@@ -215,21 +278,31 @@ print(response.json()["results"][0])`,
         {section === "llm" && <div className="endpoint-note endpoint-note-blue"><Sparkles size={15}/><span><b>Cursor-ready:</b> set the OpenAI base URL to your deployment plus <code>/v1</code>, then select <code>fr-auto</code> or <code>fr-code</code>. Cursor's own Auto selector is separate. Chat and Responses use ordinary OpenAI-compatible request shapes.</span></div>}
         {section === "decisions" && <div className="endpoint-note endpoint-note-violet"><Waypoints size={15}/><span>Decision models are discovered separately from chat models. Jev does not stream; send <code>stream:false</code> or omit the field. The optional internal classifier is used only by <code>fr-auto</code> and never replaces the LLM answer.</span></div>}
         {section === "retrieval" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> there is no retrieval alias or automatic routing. Each request names one rerank or parse model. Documents over the model's pair window are rejected unless <code>truncate</code> is set to <code>END</code>.</span></div>}
+        {section === "audio" && <div className="endpoint-note endpoint-note-blue"><AudioLines size={15}/><span><b>Explicit model selection:</b> there is no audio alias or automatic routing. Speech and transcription use Fish Audio credentials from the Providers page; transcription needs account credit, while <code>fish/s3-pro-free</code> speech works without it.</span></div>}
         {section === "embeddings" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> {DOCUMENTED_EMBEDDING_POLICY.autoRouted ? "This endpoint supports automatic routing." : "there is no embedding alias or automatic model routing."} Request one concrete embedding model ID from <code>{DOCUMENTED_EMBEDDING_POLICY.discoveryPath}</code>. Chat aliases such as <code>fr-auto</code> are not embedding models.</span></div>}
 
-        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
+        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
         <div className="endpoint-directory">{ENDPOINT_DOCS[section].map((endpoint) => <EndpointRow key={`${endpoint.method} ${endpoint.path}`} endpoint={endpoint} onCopy={copy} copied={copied}/>)}</div>
 
         <section className="endpoint-example panel">
-          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
+          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
           <div className="endpoint-code-wrap"><pre><code>{examples[section][language]}</code></pre><button className="endpoint-code-copy" onClick={() => void copy(examples[section][language], "Example copied")} aria-label="Copy example">{copied === "Example copied" ? <Check size={14}/> : <Clipboard size={14}/>}<span>{copied === "Example copied" ? "Copied" : "Copy"}</span></button></div>
         </section>
+
+        {section === "audio" && <section className="endpoint-example panel">
+          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>Transcribe an audio file</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Transcription example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
+          <div className="endpoint-code-wrap"><pre><code>{examples.audioTranscription[language]}</code></pre><button className="endpoint-code-copy" onClick={() => void copy(examples.audioTranscription[language], "Transcription example copied")} aria-label="Copy transcription example">{copied === "Transcription example copied" ? <Check size={14} /> : <Clipboard size={14} />}<span>{copied === "Transcription example copied" ? "Copied" : "Copy"}</span></button></div>
+        </section>}
 
         <section className="endpoint-contract-grid">
           {section === "llm" ? <>
             <ContractCard icon={<Activity size={15}/>} title="Streaming & retries" body="FreeRouter streams from providers even when the client asks for a JSON response. SSE failures stay failures; fallback is allowed only before semantic output reaches the client." />
             <ContractCard icon={<Code2 size={15}/>} title="Tools & structured output" body="Function calls are returned for your client to execute. FreeRouter never runs your functions. Tool and strict-schema support depends on the certified model binding." />
             <ContractCard icon={<Layers3 size={15}/>} title="Responses state" body="previous_response_id is key-scoped and available for 24 hours. Set store:false for stateless requests; hosted tools, audio, files, and background mode are not supported." />
+          </> : section === "audio" ? <>
+            <ContractCard icon={<AudioLines size={15}/>} title="Explicit audio models" body="Speech and transcription take one concrete model ID. fish/s3-pro-free synthesizes speech without account credit; fish/s3-pro and fish/transcribe-2-pro use Fish Audio account credit, so they return a 503 when no funded key is available." />
+            <ContractCard icon={<Mic size={15}/>} title="Streaming & uploads" body="Speech responses stream audio as it is generated, with Content-Type set by format (mp3, wav, opus, pcm). Input is at most 4,096 characters. Transcription takes one multipart file of at most 4 MiB and returns plain text without speaker markers." />
+            <ContractCard icon={<Activity size={15}/>} title="Key rotation & failover" body="Requests rotate across healthy Fish key slots and skip keys with no credit for the chosen model. x-freerouter-account-slot names the slot that served the request; it never reveals a key. Once audio has started, a provider failure ends the stream rather than restarting it." />
           </> : section === "decisions" ? <>
             <ContractCard icon={<Waypoints size={15}/>} title="Two wire contracts" body="Use /v1/decisions for OpenAI's ordered question format, or /v1/systemone for TypeSafe's native state and named questions. The same FreeRouter key works for both." />
             <ContractCard icon={<Activity size={15}/>} title="Jev credits & streaming" body="Calls consume the existing TypeSafe account credits. FreeRouter does not top up. Jev has no streaming contract; stream:true is rejected." />
@@ -242,6 +315,7 @@ print(response.json()["results"][0])`,
         </section>
 
         {section === "retrieval" && <section className="endpoint-embedding-inventory" aria-label="Retrieval models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Retrieval models</h3><p>Exact IDs only. Discover the subset your key may use with <code>GET /v1/models?type=rerank</code> or <code>type=document</code>.</p></div><span>{RERANK_MODELS.length + DOCUMENT_MODELS.length} models</span></div><div className="endpoint-embedding-grid">{[...RERANK_MODELS, ...DOCUMENT_MODELS].filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{"maxPairTokens" in model ? `Rerank · ${model.maxPairTokens}-token pair window` : `Document parse · up to ${model.maxOutputTokens} output tokens`}</p></article>)}</div></section>}
+        {section === "audio" && <section className="endpoint-embedding-inventory" aria-label="Audio models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Audio models</h3><p>Exact IDs only. Speech and transcription are enabled when a Fish Audio key with the matching credit is configured.</p></div><span>{SPEECH_MODELS.length + TRANSCRIPTION_MODELS.length} models</span></div><div className="endpoint-embedding-grid">{[...SPEECH_MODELS, ...TRANSCRIPTION_MODELS].filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{model.kind === "speech" ? `Speech · ${model.tier === "free" ? "free tier, no account credit" : "account credit"}` : "Transcription · account credit"}</p></article>)}</div><p className="endpoint-inventory-footnote">Audio models are not listed by GET /v1/models; use the IDs above.</p></section>}
         {section === "embeddings" && <section className="endpoint-embedding-inventory" aria-label="Certified embedding models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Certified embedding models</h3><p>Exact IDs only. Current endpoint availability depends on healthy provider credentials.</p></div><span>{EMBEDDING_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{EMBEDDING_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{model.dimensions.minimum === model.dimensions.maximum ? `${model.dimensions.default} dimensions` : `${model.dimensions.minimum}–${model.dimensions.maximum} dimensions`}{model.inputType === "required" ? " · query or passage required" : model.inputType === "optional" ? " · query/passage optional" : " · text input"}</p></article>)}</div><p className="endpoint-inventory-footnote">Nemotron VL entries currently accept text only through FreeRouter. Choose the same model and retrieval mode for indexed passages and search queries.</p></section>}
 
         <section className="endpoint-errors panel"><div><span className="endpoints-eyebrow">COMMON BEHAVIOR</span><h3>Authentication, limits & errors</h3></div><div className="endpoint-error-content"><div><b>Bearer authentication</b><p>All public API routes require <code>Authorization: Bearer sk-fr-…</code>. Dashboard login cookies do not authorize API calls. Responses are <code>Cache-Control: no-store</code>.</p></div><div><b>Request limits</b><p>JSON request bodies are limited to 4 MiB. Output allowance defaults to 8,192 tokens and is bounded by the selected model profile. Quota limits return HTTP 429 with <code>Retry-After</code>.</p></div><div><b>Stable error envelope</b><p>Errors include an OpenAI-style <code>error</code> object with a stable code and request ID. Expect 400 invalid input, 401 invalid key, 403 scope/model denial, 404 unknown model/resource, 429 quota, 502 invalid upstream output, or 503 unavailable service.</p></div></div></section>

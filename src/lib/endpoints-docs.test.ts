@@ -51,4 +51,12 @@ describe("public endpoint reference inventory", () => {
     ]);
     expect(ENDPOINT_DOCS.retrieval.some(({ path }) => /fr-auto|fr-(?:fast|code|quality)/.test(path))).toBe(false);
   });
+
+  it("documents speech and transcription as audio-scoped routes without aliases", () => {
+    expect(ENDPOINT_DOCS.audio.map(({ method, path, scope }) => `${method} ${path} ${scope}`)).toEqual([
+      "POST /v1/audio/speech audio",
+      "POST /v1/audio/transcriptions audio",
+    ]);
+    expect(ENDPOINT_DOCS.audio.some(({ path }) => /fr-auto|fr-(?:fast|code|quality)/.test(path))).toBe(false);
+  });
 });

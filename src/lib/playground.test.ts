@@ -41,3 +41,28 @@ describe("playground request builders", () => {
     expect(extractPlaygroundModels({ data: "not-an-array" })).toEqual([]);
   });
 });
+
+import { buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm } from "@/lib/playground";
+
+describe("audio playground request builders", () => {
+  it("builds a speech body with only the fields the user set", () => {
+    expect(buildSpeechPlaygroundBody("fish/s3-pro-free", "Hello.", "mp3", "", "")).toEqual({ model: "fish/s3-pro-free", input: "Hello.", response_format: "mp3" });
+    expect(buildSpeechPlaygroundBody("fish/s3-pro", "Hi", "opus", " abc123 ", "1.25")).toEqual({ model: "fish/s3-pro", input: "Hi", response_format: "opus", voice: "abc123", speed: 1.25 });
+  });
+
+  it("rejects aliases, empty text and out-of-range speed before any request", () => {
+    expect(() => buildSpeechPlaygroundBody("fr-auto", "Hi", "mp3", "", "")).toThrow(/concrete speech model/);
+    expect(() => buildSpeechPlaygroundBody("fish/s3-pro", "   ", "mp3", "", "")).toThrow(/Enter the text/);
+    expect(() => buildSpeechPlaygroundBody("fish/s3-pro", "Hi", "mp3", "", "3")).toThrow(/between 0.5 and 2/);
+  });
+
+  it("builds a multipart transcription form with the file, model and optional language", () => {
+    const file = new File([new Uint8Array([1, 2])], "clip.mp3", { type: "audio/mpeg" });
+    const form = buildTranscriptionPlaygroundForm(file, "fish/transcribe-2-pro", " en ");
+    expect(form.get("model")).toBe("fish/transcribe-2-pro");
+    expect(form.get("language")).toBe("en");
+    expect(form.get("file")).toBeInstanceOf(File);
+    expect(buildTranscriptionPlaygroundForm(file, "fish/transcribe-2-pro", "").has("language")).toBe(false);
+    expect(() => buildTranscriptionPlaygroundForm(file, "fr-auto", "")).toThrow(/concrete transcription model/);
+  });
+});

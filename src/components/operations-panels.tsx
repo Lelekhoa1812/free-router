@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowDownToLine, Braces, Check, Clock3, Code2, Copy, Database, Eye, Gauge, HardDrive, Layers3, Radio, RefreshCw, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { Activity, ArrowDownToLine, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, Gauge, HardDrive, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, extractPlaygroundModels, type PlaygroundQuestionType, type PlaygroundServiceModel } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
 const ATLAS_FREE_CAPACITY = 512 * MB;
@@ -129,7 +129,7 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings";
+type PlaygroundMode = "chat" | "decisions" | "embeddings" | "audio";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
@@ -138,9 +138,10 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-chat" aria-selected={mode === "chat"} aria-controls="play-panel" className={mode === "chat" ? "active" : ""} onClick={() => setMode("chat")}><Code2 size={14} /> Chat & Responses <span>LLM</span></button>
       <button type="button" role="tab" id="play-tab-decisions" aria-selected={mode === "decisions"} aria-controls="play-panel" className={mode === "decisions" ? "active" : ""} onClick={() => setMode("decisions")}><Sparkles size={14} /> Decisions <span>Jev</span></button>
       <button type="button" role="tab" id="play-tab-embeddings" aria-selected={mode === "embeddings"} aria-controls="play-panel" className={mode === "embeddings" ? "active" : ""} onClick={() => setMode("embeddings")}><Layers3 size={14} /> Embeddings <span>Vectors</span></button>
+      <button type="button" role="tab" id="play-tab-audio" aria-selected={mode === "audio"} aria-controls="play-panel" className={mode === "audio" ? "active" : ""} onClick={() => setMode("audio")}><AudioLines size={14} /> Audio <span>Speech</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -428,6 +429,154 @@ function EmbeddingPlayground({ onDone }: { onDone: (id: string) => void }) {
     <ServiceInspector title="Embedding inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id || result?.requestId} output={summary}>
       {result && <div className="embedding-result-summary"><div><span>Vectors</span><b>{result.data?.length ?? "—"}</b></div><div><span>Dimensions</span><b>{dimensionCount ?? (encoding === "base64" ? "base64" : "—")}</b></div><div><span>Input tokens</span><b>{result.usage?.prompt_tokens ?? result.usage?.total_tokens ?? "—"}</b></div><button type="button" className="text-button" onClick={() => void copyVector()} disabled={!vector}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? "Copied vector" : "Copy first vector"}</button></div>}
       {result && <details className="embedding-raw"><summary>Inspect raw OpenAI response</summary><pre>{JSON.stringify(result, null, 2)}</pre></details>}
+    </ServiceInspector>
+  </div>;
+}
+
+type AudioDirection = "speech" | "transcription";
+
+function AudioPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const [direction, setDirection] = useState<AudioDirection>("speech");
+  return <div className="playground-audio">
+    <div className="playground-modebar" role="tablist" aria-label="Audio direction">
+      <button type="button" role="tab" aria-selected={direction === "speech"} className={direction === "speech" ? "active" : ""} onClick={() => setDirection("speech")}><Volume2 size={14} /> Text to speech <span>POST /v1/audio/speech</span></button>
+      <button type="button" role="tab" aria-selected={direction === "transcription"} className={direction === "transcription" ? "active" : ""} onClick={() => setDirection("transcription")}><Mic size={14} /> Speech to text <span>POST /v1/audio/transcriptions</span></button>
+    </div>
+    {direction === "speech" ? <SpeechPlayground onDone={onDone} /> : <TranscriptionPlayground onDone={onDone} />}
+  </div>;
+}
+
+function audioModelsOf(kind: "speech" | "transcription", models: PlaygroundServiceModel[]) {
+  return models.filter((item) => item.kind === kind);
+}
+
+function audioErrorMessage(data: any, status: number, fallback: string) {
+  return data?.error?.message || `${fallback} (${status})`;
+}
+
+function SpeechPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/audio/models");
+  const speechModels = useMemo(() => audioModelsOf("speech", models), [models]);
+  const [model, setModel] = useState("");
+  const [input, setInput] = useState("FreeRouter speaks through Fish Audio, with the same key rotation as the API.");
+  const [format, setFormat] = useState<SpeechPlaygroundFormat>("mp3");
+  const [voice, setVoice] = useState("");
+  const [speed, setSpeed] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to synthesize");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [audioUrl, setAudioUrl] = useState("");
+  const [result, setResult] = useState<ServiceRun | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+
+  useEffect(() => {
+    if (!model && speechModels.length) setModel(speechModels[0].id);
+  }, [speechModels, model]);
+
+  useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
+
+  async function run() {
+    if (busy || !model) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Synthesizing speech through the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload = buildSpeechPlaygroundBody(model, input, format, voice, speed);
+      const response = await fetch("/api/admin/playground/audio/speech", { method: "POST", headers: { "content-type": "application/json", accept: "audio/*, application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(audioErrorMessage(data, response.status, "Speech request failed"));
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      setAudioUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return url; });
+      const requestId = response.headers.get("x-request-id") || "";
+      setResult({ requestId, model: response.headers.get("x-freerouter-resolved-model") || model, provider: models.find((item) => item.id === model)?.provider || "fish", durationMs: Date.now() - started, bytes: blob.size, contentType: blob.type, accountSlot: response.headers.get("x-freerouter-account-slot") || "—" });
+      setPhase("Speech completed"); onDone(requestId || "speech-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Speech request failed."); setPhase("Speech failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const summary = result ? JSON.stringify({ model: result.model, content_type: result.contentType, bytes: result.bytes, account_slot: result.accountSlot }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Speech playground">
+    <section className="play-composer" aria-label="Speech request composer">
+      <PlaygroundHeader kicker="TEXT TO SPEECH" title="Synthesize with an explicit speech model" description="Speech requests name one concrete model. Audio streams from Fish Audio as it is generated; the player appears when the stream completes." status="Streamed audio" />
+      <label className="play-control embedding-model-control">Speech model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading speech models…" : "Select a speech model"}</option>{speechModels.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !speechModels.length && <div className="playground-empty-models"><Volume2 size={18}/><b>No speech models are enabled</b><span>Add a Fish Audio key on the Providers page to enable speech.</span></div>}
+      <div className="play-controls embedding-options">
+        <label className="play-control">Format<select className="field" value={format} onChange={(event) => setFormat(event.target.value as SpeechPlaygroundFormat)} disabled={busy}><option value="mp3">MP3</option><option value="wav">WAV</option><option value="opus">Opus</option><option value="pcm">PCM</option></select></label>
+        <label className="play-control">Speed <span className="optional-label">0.5–2 · optional</span><input className="field" type="number" min={0.5} max={2} step={0.05} value={speed} onChange={(event) => setSpeed(event.target.value)} placeholder="Model default" disabled={busy} /></label>
+      </div>
+      <label className="play-control">Voice model ID <span className="optional-label">Optional · Fish Audio voice</span><input className="field" value={voice} onChange={(event) => setVoice(event.target.value)} placeholder="Fish default voice" disabled={busy} /></label>
+      <label className="play-control prompt-control">Text to speak<textarea className="field prompt-area" value={input} onChange={(event) => setInput(event.target.value)} maxLength={4096} disabled={busy} /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends {input.length} of 4,096 characters. Provider credentials rotate across healthy Fish slots.<small>{modelsError ? "Model list may be stale" : `${speechModels.length} speech model${speechModels.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !input.trim()}><Volume2 size={15} /> Generate speech</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Speech inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.requestId} output={summary}>
+      {audioUrl && <div className="audio-result"><audio controls src={audioUrl} aria-label="Generated speech" /><a className="text-button" href={audioUrl} download={`speech.${format}`}><Download size={13}/> Download {format.toUpperCase()}</a></div>}
+    </ServiceInspector>
+  </div>;
+}
+
+function TranscriptionPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/audio/models");
+  const transcriptionModels = useMemo(() => audioModelsOf("transcription", models), [models]);
+  const [model, setModel] = useState("");
+  const [language, setLanguage] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Choose an audio file");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+  const maxBytes = 4 * 1024 * 1024;
+
+  useEffect(() => {
+    if (!model && transcriptionModels.length) setModel(transcriptionModels[0].id);
+  }, [transcriptionModels, model]);
+
+  async function run() {
+    if (busy || !model || !file) return;
+    if (file.size > maxBytes) { setError("Audio must be 4 MiB or smaller. Compress it to MP3 or Opus and try again."); return; }
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Transcribing audio through the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const form = buildTranscriptionPlaygroundForm(file, model, language);
+      const response = await fetch("/api/admin/playground/audio/transcription", { method: "POST", headers: { accept: "application/json" }, body: form, signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(audioErrorMessage(data, response.status, "Transcription request failed"));
+      const durationMs = Date.now() - started;
+      setResult({ ...data, durationMs, model: data?.model || model, provider: models.find((item) => item.id === model)?.provider || "fish", accountSlot: response.headers.get("x-freerouter-account-slot") || "—" });
+      setPhase("Transcription completed"); onDone(data?.request_id || "transcription-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Transcription request failed."); setPhase("Transcription failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const summary = result ? JSON.stringify({ text: result.text, duration: result.duration, language: result.language, model: result.model, account_slot: result.accountSlot }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Transcription playground">
+    <section className="play-composer" aria-label="Transcription request composer">
+      <PlaygroundHeader kicker="SPEECH TO TEXT" title="Transcribe an audio file" description="Upload one recording (up to 4 MiB). Transcripts come back as plain text without speaker markers." status="Multipart upload" />
+      <label className="play-control embedding-model-control">Transcription model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading transcription models…" : "Select a transcription model"}</option>{transcriptionModels.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !transcriptionModels.length && <div className="playground-empty-models"><Mic size={18}/><b>No transcription models are enabled</b><span>Add a Fish Audio key on the Providers page to enable transcription.</span></div>}
+      <label className="play-control">Audio file<input className="field" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac,.webm" disabled={busy} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(""); }} />{file && <span className="optional-label">{file.name} · {(file.size / 1024).toFixed(0)} KiB</span>}</label>
+      <label className="play-control">Language <span className="optional-label">ISO 639 code · optional</span><input className="field" value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="Detect automatically" disabled={busy} /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> The file is sent once to the selected model. Provider credentials rotate across healthy Fish slots.<small>{modelsError ? "Model list may be stale" : `${transcriptionModels.length} transcription model${transcriptionModels.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !file}><Mic size={15} /> Transcribe audio</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Transcription inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {result && <div className="embedding-result-summary"><div><span>Duration</span><b>{typeof result.duration === "number" ? `${result.duration.toFixed(1)} s` : "—"}</b></div><div><span>Language</span><b>{result.language || "—"}</b></div><div><span>Characters</span><b>{typeof result.text === "string" ? result.text.length : "—"}</b></div></div>}
+      {result?.text && <div className="audio-transcript"><b>Transcript</b><p>{result.text}</p></div>}
     </ServiceInspector>
   </div>;
 }
