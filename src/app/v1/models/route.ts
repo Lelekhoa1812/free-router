@@ -2,11 +2,12 @@ import { availablePublicModels } from "@/lib/models/availability";
 import { authenticateClient } from "@/lib/auth/client";
 import { env } from "@/lib/env";
 import { availablePublicEmbeddingModels } from "@/lib/models/embedding-availability";
+import { availablePublicDocumentModels, availablePublicRerankModels } from "@/lib/models/retrieval-availability";
 const noStore = { "cache-control": "no-store" };
 
 export async function GET(request: Request) {
   const type = new URL(request.url).searchParams.get("type");
-  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : ["chat", "responses", "embeddings"];
+  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : ["chat", "responses", "embeddings"];
   const auth = await authenticateClient(request, scope);
   if ("error" in auth) {
     const status = auth.error === "invalid_api_key" ? 401 : 403;
@@ -31,6 +32,15 @@ export async function GET(request: Request) {
       return Response.json({ object: "list", data: models.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
     } catch {
       return Response.json({ error: { message: "Embedding model availability is temporarily unavailable", type: "server_error", code: "model_registry_unavailable" } }, { status: 503, headers: noStore });
+    }
+  }
+
+  if (type === "rerank" || type === "document") {
+    try {
+      const models = type === "rerank" ? await availablePublicRerankModels() : await availablePublicDocumentModels();
+      return Response.json({ object: "list", data: models.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
+    } catch {
+      return Response.json({ error: { message: "Model availability is temporarily unavailable", type: "server_error", code: "model_registry_unavailable" } }, { status: 503, headers: noStore });
     }
   }
 

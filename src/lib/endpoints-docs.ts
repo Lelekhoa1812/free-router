@@ -4,7 +4,7 @@ export type EndpointDoc = {
   title: string;
   description: string;
   auth: "client" | "admin";
-  scope?: "chat" | "responses" | "decisions" | "embeddings" | "chat/responses";
+  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "chat/responses";
 };
 
 export const ENDPOINT_DOCS = {
@@ -26,6 +26,12 @@ export const ENDPOINT_DOCS = {
   embeddings: [
     { method: "GET", path: "/v1/models?type=embedding", title: "Discover embedding models", description: "Lists credential-available, certified embedding model IDs permitted for this key.", auth: "client", scope: "embeddings" },
     { method: "POST", path: "/v1/embeddings", title: "Create embeddings", description: "OpenAI-compatible vector embeddings for a specifically named, certified embedding model.", auth: "client", scope: "embeddings" },
+  ] satisfies EndpointDoc[],
+  retrieval: [
+    { method: "GET", path: "/v1/models?type=rerank", title: "Discover rerank models", description: "Lists rerank model IDs that have a healthy NVIDIA credential and that this key may use.", auth: "client", scope: "rerank" },
+    { method: "POST", path: "/v1/rerank", title: "Rerank documents", description: "Scores passages against a query with one named reranking model and returns them ordered by relevance.", auth: "client", scope: "rerank" },
+    { method: "GET", path: "/v1/models?type=document", title: "Discover document models", description: "Lists document parsing model IDs that have a healthy NVIDIA credential and that this key may use.", auth: "client", scope: "documents" },
+    { method: "POST", path: "/v1/documents/parse", title: "Parse a document page", description: "Extracts Markdown with layout tokens from one PNG or JPEG page uploaded as multipart form data.", auth: "client", scope: "documents" },
   ] satisfies EndpointDoc[],
 } as const;
 

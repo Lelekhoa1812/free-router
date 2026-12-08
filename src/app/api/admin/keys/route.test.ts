@@ -42,4 +42,12 @@ describe("POST /api/admin/keys model allowlist", () => {
     expect(response.status).toBe(201);
     expect(insertOne.mock.calls[0][0].models).toEqual(["*"]);
   });
+
+  it("accepts the rerank and documents scopes and rejects unknown scopes", async () => {
+    const accepted = await POST(request({ name: "retrieval", scopes: ["rerank", "documents"] }));
+    expect(accepted.status).toBe(201);
+    expect(insertOne.mock.calls[0][0].scopes).toEqual(["rerank", "documents"]);
+    const rejected = await POST(request({ name: "bad", scopes: ["rerankers"] }));
+    expect(rejected.status).toBe(400);
+  });
 });

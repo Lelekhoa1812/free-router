@@ -41,4 +41,14 @@ describe("public endpoint reference inventory", () => {
       expect(endpoint.auth).toBe("client");
     }
   });
+
+  it("documents rerank and document parsing as explicit, scoped routes without aliases", () => {
+    expect(ENDPOINT_DOCS.retrieval.map(({ method, path, scope }) => `${method} ${path} ${scope}`)).toEqual([
+      "GET /v1/models?type=rerank rerank",
+      "POST /v1/rerank rerank",
+      "GET /v1/models?type=document documents",
+      "POST /v1/documents/parse documents",
+    ]);
+    expect(ENDPOINT_DOCS.retrieval.some(({ path }) => /fr-auto|fr-(?:fast|code|quality)/.test(path))).toBe(false);
+  });
 });

@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, KeyRound, Layers3, MessageSquareText, Sparkles, Waypoints } from "lucide-react";
 import { DOCUMENTED_EMBEDDING_POLICY, ENDPOINT_DOCS, type EndpointDoc } from "@/lib/endpoints-docs";
 import { EMBEDDING_MODELS } from "@/lib/models/embedding-catalog";
+import { DOCUMENT_MODELS, RERANK_MODELS } from "@/lib/models/retrieval-catalog";
 
-type Section = "llm" | "decisions" | "embeddings";
+type Section = "llm" | "decisions" | "embeddings" | "retrieval";
 type Language = "curl" | "typescript" | "python";
 
 export function EndpointsPage() {
@@ -129,9 +130,42 @@ client = OpenAI(
 result = client.embeddings.create(
     # Choose a concrete embedding model from GET /v1/models?type=embedding.
     model="google/gemini-embedding-2",
-    input: ["A vector represents this sentence.", "A second item."],
+    input=["A vector represents this sentence.", "A second item."],
 )
 print(len(result.data[0].embedding), result.data[0].index)`,
+      },
+      retrieval: {
+        curl: `curl ${url}/rerank -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "Content-Type: application/json" -d '{"model":"nvidia/nvidia/nemotron-3.5-rerank-8b","query":"Which city is the capital of France?","documents":["Lyon is a large city.","Paris is the capital of France."],"top_n":1}'`,
+        typescript: `const response = await fetch("${url}/rerank", {
+  method: "POST",
+  headers: {
+    authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`,
+    "content-type": "application/json",
+  },
+  body: JSON.stringify({
+    // Choose one concrete rerank model from GET /v1/models?type=rerank.
+    model: "nvidia/nvidia/nemotron-3.5-rerank-8b",
+    query: "Which city is the capital of France?",
+    documents: ["Lyon is a large city.", "Paris is the capital of France."],
+    top_n: 1,
+  }),
+});
+const { results } = await response.json();
+console.log(results[0].index, results[0].relevance_score);`,
+        python: `import requests
+
+response = requests.post(
+    "${url}/rerank",
+    headers={"authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={
+        # Choose one concrete rerank model from GET /v1/models?type=rerank.
+        "model": "nvidia/nvidia/nemotron-3.5-rerank-8b",
+        "query": "Which city is the capital of France?",
+        "documents": ["Lyon is a large city.", "Paris is the capital of France."],
+        "top_n": 1,
+    },
+)
+print(response.json()["results"][0])`,
       },
     };
   }, [baseUrl]);
@@ -140,6 +174,7 @@ print(len(result.data[0].embedding), result.data[0].index)`,
     { id: "llm" as Section, label: "LLM APIs", eyebrow: "OPENAI-COMPATIBLE", title: "Generate with chat or Responses", detail: "Use a routing alias for eligible chat requests, or pin a provider-qualified model when you need a specific model contract.", icon: MessageSquareText },
     { id: "decisions" as Section, label: "Jev decisions", eyebrow: "DECISION MODELS", title: "Ask Jev to decide", detail: "Run named questions against evidence through either OpenAI Decisions or the native TypeSafe System One contract.", icon: Waypoints },
     { id: "embeddings" as Section, label: "Embeddings", eyebrow: "VECTOR REPRESENTATIONS", title: "Embed with a named model", detail: "Embedding models are selected explicitly by model ID. This endpoint never uses fr-auto or another routing alias.", icon: Layers3 },
+    { id: "retrieval" as Section, label: "Rerank & parse", eyebrow: "RETRIEVAL MODELS", title: "Rerank and parse with named models", detail: "Reranking orders candidate passages for a query. Document parsing extracts Markdown from one page image. Both take an explicit model ID and never use an alias.", icon: Layers3 },
   ];
 
   const current = sections.find((item) => item.id === section)!;
@@ -179,13 +214,14 @@ print(len(result.data[0].embedding), result.data[0].index)`,
 
         {section === "llm" && <div className="endpoint-note endpoint-note-blue"><Sparkles size={15}/><span><b>Cursor-ready:</b> set the OpenAI base URL to your deployment plus <code>/v1</code>, then select <code>fr-auto</code> or <code>fr-code</code>. Cursor's own Auto selector is separate. Chat and Responses use ordinary OpenAI-compatible request shapes.</span></div>}
         {section === "decisions" && <div className="endpoint-note endpoint-note-violet"><Waypoints size={15}/><span>Decision models are discovered separately from chat models. Jev does not stream; send <code>stream:false</code> or omit the field. The optional internal classifier is used only by <code>fr-auto</code> and never replaces the LLM answer.</span></div>}
+        {section === "retrieval" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> there is no retrieval alias or automatic routing. Each request names one rerank or parse model. Documents over the model's pair window are rejected unless <code>truncate</code> is set to <code>END</code>.</span></div>}
         {section === "embeddings" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> {DOCUMENTED_EMBEDDING_POLICY.autoRouted ? "This endpoint supports automatic routing." : "there is no embedding alias or automatic model routing."} Request one concrete embedding model ID from <code>{DOCUMENTED_EMBEDDING_POLICY.discoveryPath}</code>. Chat aliases such as <code>fr-auto</code> are not embedding models.</span></div>}
 
-        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
+        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
         <div className="endpoint-directory">{ENDPOINT_DOCS[section].map((endpoint) => <EndpointRow key={`${endpoint.method} ${endpoint.path}`} endpoint={endpoint} onCopy={copy} copied={copied}/>)}</div>
 
         <section className="endpoint-example panel">
-          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
+          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
           <div className="endpoint-code-wrap"><pre><code>{examples[section][language]}</code></pre><button className="endpoint-code-copy" onClick={() => void copy(examples[section][language], "Example copied")} aria-label="Copy example">{copied === "Example copied" ? <Check size={14}/> : <Clipboard size={14}/>}<span>{copied === "Example copied" ? "Copied" : "Copy"}</span></button></div>
         </section>
 
@@ -205,6 +241,7 @@ print(len(result.data[0].embedding), result.data[0].index)`,
           </>}
         </section>
 
+        {section === "retrieval" && <section className="endpoint-embedding-inventory" aria-label="Retrieval models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Retrieval models</h3><p>Exact IDs only. Discover the subset your key may use with <code>GET /v1/models?type=rerank</code> or <code>type=document</code>.</p></div><span>{RERANK_MODELS.length + DOCUMENT_MODELS.length} models</span></div><div className="endpoint-embedding-grid">{[...RERANK_MODELS, ...DOCUMENT_MODELS].filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{"maxPairTokens" in model ? `Rerank · ${model.maxPairTokens}-token pair window` : `Document parse · up to ${model.maxOutputTokens} output tokens`}</p></article>)}</div></section>}
         {section === "embeddings" && <section className="endpoint-embedding-inventory" aria-label="Certified embedding models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Certified embedding models</h3><p>Exact IDs only. Current endpoint availability depends on healthy provider credentials.</p></div><span>{EMBEDDING_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{EMBEDDING_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{model.dimensions.minimum === model.dimensions.maximum ? `${model.dimensions.default} dimensions` : `${model.dimensions.minimum}–${model.dimensions.maximum} dimensions`}{model.inputType === "required" ? " · query or passage required" : model.inputType === "optional" ? " · query/passage optional" : " · text input"}</p></article>)}</div><p className="endpoint-inventory-footnote">Nemotron VL entries currently accept text only through FreeRouter. Choose the same model and retrieval mode for indexed passages and search queries.</p></section>}
 
         <section className="endpoint-errors panel"><div><span className="endpoints-eyebrow">COMMON BEHAVIOR</span><h3>Authentication, limits & errors</h3></div><div className="endpoint-error-content"><div><b>Bearer authentication</b><p>All public API routes require <code>Authorization: Bearer sk-fr-…</code>. Dashboard login cookies do not authorize API calls. Responses are <code>Cache-Control: no-store</code>.</p></div><div><b>Request limits</b><p>JSON request bodies are limited to 4 MiB. Output allowance defaults to 8,192 tokens and is bounded by the selected model profile. Quota limits return HTTP 429 with <code>Retry-After</code>.</p></div><div><b>Stable error envelope</b><p>Errors include an OpenAI-style <code>error</code> object with a stable code and request ID. Expect 400 invalid input, 401 invalid key, 403 scope/model denial, 404 unknown model/resource, 429 quota, 502 invalid upstream output, or 503 unavailable service.</p></div></div></section>

@@ -91,6 +91,24 @@ Once a stream has begun, a provider failure ends the stream early rather than re
 
 Official references: [Fish Audio text to speech](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech), [Fish Audio speech to text](https://docs.fish.audio/api-reference/endpoint/openapi-v1/speech-to-text), and [OpenAI audio](https://platform.openai.com/docs/api-reference/audio). Live-call evidence is recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
+## Rerank
+
+`POST /v1/rerank` requires the `rerank` scope and one concrete NVIDIA rerank model ID from `GET /v1/models?type=rerank`. It never accepts an alias or substitutes another model. The request body is `{model, query, documents, top_n?, truncate?, return_documents?}`. `query` is one non-empty string of at most 8,192 characters. `documents` is an array of 1–100 non-empty strings, each at most 200,000 characters, with a combined limit of 256,000 characters including the query. Unknown fields return HTTP 400.
+
+Each query and passage pair must fit the model's 10,240-token window. NVIDIA accepted a 21,013-token pair with `truncate=NONE` in a live probe on 8 December 2026, so FreeRouter enforces the documented window itself, using the gateway's conservative 3.2 characters-per-token estimate. With `truncate=NONE` (the default) a passage that does not fit returns HTTP 400 `input_too_large` with `param: "documents"` and names the passage index. With `truncate=END` the passage is trimmed locally to the window before dispatch. A query that alone fills the window returns HTTP 400.
+
+The response is `{object: "list", model, results: [{index, relevance_score, document?}], usage?: {total_tokens}}`. Results are ordered by descending relevance; `index` refers to the position in the submitted `documents` array. `relevance_score` is the sigmoid of NVIDIA's logit, which preserves order and lies in (0, 1). `top_n` truncates after sorting. `document` appears only when `return_documents` is true, and holds the text that was scored, including any END trim. Responses are non-streaming with `cache-control: no-store`, `x-request-id`, and `x-freerouter-resolved-model`.
+
+Credential rotation, admission leases, binding cooldowns, and up to three attempts follow the embeddings contract. Quota reserves the estimated pair tokens and settles with NVIDIA's reported `total_tokens`. NVIDIA reports 401 and 403 for invalid keys and for models the account cannot use; both mark the credential unavailable for that model. A provider 400 returns HTTP 400 `invalid_retrieval_request` without retrying other credentials.
+
+## Document parsing
+
+`POST /v1/documents/parse` requires the `documents` scope and one concrete model ID from `GET /v1/models?type=document`. The request is `multipart/form-data` with `model`, exactly one `file` part, and an optional `max_output_tokens` integer from 1 to 9000 (default 9000). The file must be a PNG or JPEG page, and its type is checked from the leading bytes, not from the declared Content-Type. The whole multipart body is limited to 4 MiB, because Vercel caps function request bodies near 4.5 MB; larger bodies return HTTP 413 `request_too_large`. A non-multipart body returns 415, and unknown fields return 400.
+
+The response is `{object: "document.parse", model, content, finish_reason, usage: {output_tokens}}`. `content` is NVIDIA's Markdown with coordinate and layout tokens (for example `<x_0.5312><y_0.0844><class_Section-header>`), returned unchanged. Clients that need plain Markdown must strip those tokens themselves. `finish_reason` is `stop` or `length`. Quota reserves `max_output_tokens` and settles with `output_tokens`. Dispatch, failover and key-health rules match Rerank.
+
+Live evidence for both routes is in [NVIDIA_RETRIEVAL.md](NVIDIA_RETRIEVAL.md). Model-level API details are in [NVIDIA's rerank reference](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-rerank-8b) and [the parse reference](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-parse-infer).
+
 ## Jev native and OpenAI Decisions
 
 `POST /v1/systemone` preserves TypeSafe's native `model`, `state`, and named `questions` shape. It accepts `jev-latest` or `jev-preview` and passes the gateway client's key scope while using the server-side TypeSafe key upstream. Experimental assets and box questions are disabled. `GET /v1/systemone/models` discovers names for the authenticated account.

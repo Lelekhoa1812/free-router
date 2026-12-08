@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ authenticateClient: vi.fn(), availablePublicModels: vi.fn(), availablePublicEmbeddingModels: vi.fn() }));
+const mocks = vi.hoisted(() => ({ authenticateClient: vi.fn(), availablePublicModels: vi.fn(), availablePublicEmbeddingModels: vi.fn(), availablePublicRerankModels: vi.fn(), availablePublicDocumentModels: vi.fn() }));
 
 vi.mock("@/lib/auth/client", () => ({ authenticateClient: mocks.authenticateClient }));
 vi.mock("@/lib/models/availability", () => ({ availablePublicModels: mocks.availablePublicModels }));
 vi.mock("@/lib/models/embedding-availability", () => ({ availablePublicEmbeddingModels: mocks.availablePublicEmbeddingModels }));
+vi.mock("@/lib/models/retrieval-availability", () => ({ availablePublicRerankModels: mocks.availablePublicRerankModels, availablePublicDocumentModels: mocks.availablePublicDocumentModels }));
 
 import { GET } from "./route";
 
@@ -75,5 +76,28 @@ describe("GET /v1/models cache policy", () => {
     expect(mocks.authenticateClient).toHaveBeenCalledWith(expect.any(Request), ["chat", "responses", "embeddings"]);
     await expect(response.json()).resolves.toMatchObject({ data: [{ id: "fr-code" }] });
     expect(mocks.availablePublicEmbeddingModels).not.toHaveBeenCalled();
+  });
+
+  it("discovers rerank and document models only with their own scopes", async () => {
+    mocks.authenticateClient.mockResolvedValue({ key: { scopes: ["rerank"], models: ["*"] } });
+    mocks.availablePublicRerankModels.mockResolvedValue([{ id: "nvidia/nvidia/nemotron-3.5-rerank-8b" }]);
+    const rerank = await GET(new Request("https://freerouter.test/v1/models?type=rerank"));
+    expect(mocks.authenticateClient).toHaveBeenCalledWith(expect.any(Request), "rerank");
+    await expect(rerank.json()).resolves.toMatchObject({ data: [{ id: "nvidia/nvidia/nemotron-3.5-rerank-8b" }] });
+
+    mocks.authenticateClient.mockResolvedValue({ key: { scopes: ["documents"], models: ["nvidia/nvidia/nemotron-3.5-parse"] } });
+    mocks.availablePublicDocumentModels.mockResolvedValue([{ id: "nvidia/nvidia/nemotron-3.5-parse" }]);
+    const documents = await GET(new Request("https://freerouter.test/v1/models?type=document"));
+    expect(mocks.authenticateClient).toHaveBeenCalledWith(expect.any(Request), "documents");
+    await expect(documents.json()).resolves.toMatchObject({ data: [{ id: "nvidia/nvidia/nemotron-3.5-parse" }] });
+  });
+
+  it("does not list rerank models in unfiltered discovery", async () => {
+    mocks.authenticateClient.mockResolvedValue({ key: { scopes: ["chat", "rerank"], models: ["*"] } });
+    mocks.availablePublicModels.mockResolvedValue([{ id: "fr-code" }]);
+    mocks.availablePublicEmbeddingModels.mockResolvedValue([]);
+    const response = await GET(new Request("https://freerouter.test/v1/models"));
+    await expect(response.json()).resolves.toMatchObject({ data: [{ id: "fr-code" }] });
+    expect(mocks.availablePublicRerankModels).not.toHaveBeenCalled();
   });
 });
