@@ -58,6 +58,7 @@ const PROVIDER_IDS = [
   "inference",
   "azure",
   "fish",
+  "chandra",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -156,6 +157,11 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
       "azure/text-embedding-3-small": { tpm: 1_000_000 },
     },
   },
+  chandra: {
+    scope: "model",
+    timeZone: "UTC",
+    limits: {},
+  },
   fish: {
     scope: "model",
     timeZone: "UTC",
@@ -200,7 +206,7 @@ const configSchema = z
   .strict();
 
 /** Audio-only providers bill to account credit and are not metered by the chat quota ledger. */
-export const QUOTA_EXEMPT_PROVIDERS: readonly string[] = ["fish"];
+export const QUOTA_EXEMPT_PROVIDERS: readonly string[] = ["fish", "chandra"];
 
 function defaultGroups(): QuotaGroup[] {
   return PROVIDER_IDS.filter((provider) => !QUOTA_EXEMPT_PROVIDERS.includes(provider)).map((provider) => ({

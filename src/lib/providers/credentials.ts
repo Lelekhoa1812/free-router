@@ -2,14 +2,15 @@ import { createHash } from "node:crypto";
 import { getDb } from "@/lib/db";
 import { decryptJson, encryptJson } from "@/lib/crypto";
 import { providers } from "@/lib/env";
+import { publicFieldSpecs } from "@/lib/providers/credential-fields";
 
 export type ProviderId = (typeof providers)[number]["id"];
-export type ProviderCredential = { provider: ProviderId; label: string; slot: number; secret: string; fingerprint: string };
+export type ProviderCredential = { provider: ProviderId; label: string; slot: number; secret: string; fields: Record<string, string>; fingerprint: string };
 export type DuplicateSlotRef = { provider: ProviderId; providerLabel: string; slot: number; label: string | null };
 type StoredCredential = { v: number; nonce: string; tag: string; body: string };
 
 const aad = (provider: string, slot: number) => `freerouter:provider-credential:${provider}:${slot}:v1`;
-const fingerprint = (secret: string) => createHash("sha256").update(secret).digest("hex");
+const fingerprint = (secret: string, fields: Record<string, string> = {}) => createHash("sha256").update(Object.keys(fields).length ? `${secret}\n${JSON.stringify(Object.entries(fields).sort(([a], [b]) => a.localeCompare(b)))}` : secret).digest("hex");
 const providerConfig = (provider: string) => providers.find((p) => p.id === provider);
 
 export async function getProviderCredentials(provider?: ProviderId): Promise<ProviderCredential[]> {
@@ -19,15 +20,15 @@ export async function getProviderCredentials(provider?: ProviderId): Promise<Pro
   return rows.map((row) => {
     const config = providerConfig(row.provider);
     if (!config) return null;
-    const secret = decryptJson<{ secret: string }>(row.encryptedSecret as StoredCredential, aad(row.provider, row.slot)).secret;
-    return { provider: row.provider, label: row.label || config.label, slot: row.slot, secret, fingerprint: row.fingerprint } as ProviderCredential;
+    const stored = decryptJson<{ secret: string; fields?: Record<string, string> }>(row.encryptedSecret as StoredCredential, aad(row.provider, row.slot));
+    return { provider: row.provider, label: row.label || config.label, slot: row.slot, secret: stored.secret, fields: stored.fields ?? {}, fingerprint: row.fingerprint } as ProviderCredential;
   }).filter((row): row is ProviderCredential => row !== null);
 }
 
 export async function getProviderCredentialSlots() {
   const db = await getDb();
   const [rows, slotLabelRows] = await Promise.all([
-    db.collection<any>("provider_credentials").find({}, { projection: { provider: 1, slot: 1, label: 1, fingerprint: 1, createdAt: 1, updatedAt: 1, lastRetestAt: 1 } }).toArray(),
+    db.collection<any>("provider_credentials").find({}, { projection: { provider: 1, slot: 1, label: 1, fingerprint: 1, fields: 1, createdAt: 1, updatedAt: 1, lastRetestAt: 1 } }).toArray(),
     db.collection<any>("provider_slot_labels").find({}, { projection: { provider: 1, slot: 1, label: 1 } }).toArray(),
   ]);
   const healthRows = rows.length ? await db.collection<any>("credential_health").find({ fingerprint: { $in: rows.map((r) => r.fingerprint) } }).toArray() : [];
@@ -50,9 +51,9 @@ export async function getProviderCredentialSlots() {
             .filter((entry) => !(entry.provider === provider.id && entry.slot === slot))
             .sort((a, b) => a.provider === b.provider ? a.slot - b.slot : a.providerLabel.localeCompare(b.providerLabel))
         : [];
-      return { slot, configured: Boolean(row), label: row?.label || customLabels.get(`${provider.id}:${slot}`) || null, health: row ? (h?.authStatus || "unknown") : "empty", paused: h?.paused === true, lastSuccessAt: h?.lastSuccessAt || null, lastRetestAt: h?.lastRetestAt || row?.lastRetestAt || null, fingerprint: row?.fingerprint ? `${row.fingerprint.slice(0, 10)}…` : null, duplicates };
+      return { slot, configured: Boolean(row), label: row?.label || customLabels.get(`${provider.id}:${slot}`) || null, fields: row?.fields ?? null, health: row ? (h?.authStatus || "unknown") : "empty", paused: h?.paused === true, lastSuccessAt: h?.lastSuccessAt || null, lastRetestAt: h?.lastRetestAt || row?.lastRetestAt || null, fingerprint: row?.fingerprint ? `${row.fingerprint.slice(0, 10)}…` : null, duplicates };
     });
-    return { id: provider.id, label: provider.label, configured: slots.filter((s) => s.configured).length, slots };
+    return { id: provider.id, label: provider.label, configured: slots.filter((s) => s.configured).length, fieldSpecs: publicFieldSpecs(provider.id), slots };
   });
 }
 
@@ -81,12 +82,13 @@ export async function renameProviderSlot(provider: ProviderId, slot: number, lab
   return { label: null, configured: false };
 }
 
-export async function saveProviderCredential(input: { provider: ProviderId; slot: number; secret: string; label?: string; probeStatus: number }) {
+export async function saveProviderCredential(input: { provider: ProviderId; slot: number; secret: string; fields?: Record<string, string>; label?: string; probeStatus: number }) {
   const config = providerConfig(input.provider);
   if (!config || !Number.isInteger(input.slot) || input.slot < 1 || input.slot > config.count) throw new Error("invalid_provider_slot");
   const db = await getDb();
   const now = new Date();
-  const fp = fingerprint(input.secret);
+  const extraFields = input.fields ?? {};
+  const fp = fingerprint(input.secret, extraFields);
   const [existing, customLabelRow] = await Promise.all([
     db.collection<any>("provider_credentials").findOne({ provider: input.provider, slot: input.slot }),
     db.collection<any>("provider_slot_labels").findOne({ provider: input.provider, slot: input.slot }),
@@ -98,12 +100,12 @@ export async function saveProviderCredential(input: { provider: ProviderId; slot
       db.collection("embedding_bindings").deleteMany({ provider: input.provider, fingerprint: existing.fingerprint }),
     ]);
   }
-  const encryptedSecret = encryptJson({ secret: input.secret }, aad(input.provider, input.slot));
+  const encryptedSecret = encryptJson({ secret: input.secret, fields: extraFields }, aad(input.provider, input.slot));
   const authStatus = input.probeStatus >= 200 && input.probeStatus < 300 ? "healthy" : input.probeStatus === 401 ? "invalid" : input.probeStatus === 429 ? "rate_limited" : "unknown";
   const resolvedLabel = input.label?.trim() || existing?.label || customLabelRow?.label || `${config.label} key ${input.slot}`;
   await Promise.all([
     db.collection<any>("provider_credentials").updateOne({ provider: input.provider, slot: input.slot }, {
-      $set: { provider: input.provider, slot: input.slot, label: resolvedLabel, fingerprint: fp, encryptedSecret, updatedAt: now, probeStatus: input.probeStatus },
+      $set: { provider: input.provider, slot: input.slot, label: resolvedLabel, fingerprint: fp, encryptedSecret, fields: extraFields, updatedAt: now, probeStatus: input.probeStatus },
       $setOnInsert: { createdAt: now },
     }, { upsert: true }),
     db.collection("provider_slot_labels").deleteOne({ provider: input.provider, slot: input.slot }),
@@ -128,11 +130,23 @@ export async function removeProviderCredential(provider: ProviderId, slot: numbe
   return true;
 }
 
-export async function probeProviderCredential(provider: ProviderId, secret: string) {
+export async function probeProviderCredential(provider: ProviderId, secret: string, fields: Record<string, string> = {}): Promise<{ status: number; ok: boolean; problem?: string }> {
   const config = providerConfig(provider);
   if (!config) throw new Error("invalid_provider");
+  if (provider === "chandra") return probeChandraPipeline(config.baseUrl, secret, fields);
   const url = provider === "openrouter" ? "https://openrouter.ai/api/v1/key" : provider === "google" ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : provider === "fish" ? `${config.baseUrl}/apikey/self` : `${config.baseUrl}/models`;
   const headers: Record<string, string> = provider === "google" ? { "x-goog-api-key": secret } : { authorization: `Bearer ${secret}` };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), cache: "no-store" });
   return { status: response.status, ok: response.ok };
+}
+
+/** Datalab's pipeline GET is free and shows whether the key, the pipeline and the chosen version really exist. */
+async function probeChandraPipeline(baseUrl: string, secret: string, fields: Record<string, string>): Promise<{ status: number; ok: boolean; problem?: string }> {
+  const response = await fetch(`${baseUrl}/pipelines/${encodeURIComponent(fields.pipeline ?? "")}`, { headers: { "X-API-Key": secret }, signal: AbortSignal.timeout(12000), cache: "no-store" });
+  if (!response.ok) return { status: response.status, ok: false };
+  const body = await response.json().catch(() => ({})) as { archived?: unknown; active_version?: unknown };
+  if (body.archived === true) return { status: response.status, ok: false, problem: "This Datalab pipeline is archived. Choose an active pipeline." };
+  const latest = typeof body.active_version === "number" ? body.active_version : undefined;
+  if (latest !== undefined && Number(fields.version) > latest) return { status: response.status, ok: false, problem: `Version ${fields.version} is not published. The latest published version of this pipeline is ${latest}.` };
+  return { status: response.status, ok: true };
 }

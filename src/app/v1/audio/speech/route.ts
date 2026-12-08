@@ -3,7 +3,7 @@ import { authenticateClient } from "@/lib/auth/client";
 import { validateSpeechBody } from "@/lib/audio-requests";
 import { jsonError, readJson } from "@/lib/http";
 import { SPEECH_MODEL_BY_ID } from "@/lib/models/audio-catalog";
-import { dispatchFishAudio, streamWithRelease } from "@/lib/providers/audio-routing";
+import { dispatchProviderRequest, streamWithRelease } from "@/lib/providers/provider-routing";
 import { buildFishSpeechBody, fishSpeech, SPEECH_CONTENT_TYPES } from "@/lib/providers/fish-audio";
 
 export const runtime = "nodejs";
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   if (!model || model.status !== "ready") return jsonError(404, "Speech model not found.", "model_not_found", requestId, "model");
 
   const providerBody = buildFishSpeechBody({ text: body.input, voice: body.voice, format: body.response_format, speed: body.speed });
-  const dispatched = await dispatchFishAudio({
+  const dispatched = await dispatchProviderRequest({
     requestId,
     clientId: auth.key._id.toString(),
     protocol: "audio.speech",

@@ -1,13 +1,12 @@
 import { getDb } from "@/lib/db";
 import { jsonError } from "@/lib/http";
-import type { AudioModelRef } from "@/lib/models/audio-catalog";
 import { getProviderCredentials, type ProviderCredential } from "@/lib/providers/credentials";
-import { AudioProviderError, type FishCredential } from "@/lib/providers/fish-audio";
+import { AudioProviderError } from "@/lib/providers/errors";
 import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
 
-export const AUDIO_MAX_ATTEMPTS = 9;
-export const AUDIO_ATTEMPT_MS = 280_000;
-export const AUDIO_TOTAL_MS = 290_000;
+export const PROVIDER_MAX_ATTEMPTS = 9;
+export const PROVIDER_ATTEMPT_MS = 280_000;
+export const PROVIDER_TOTAL_MS = 290_000;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -76,9 +75,15 @@ export function classifyAudioFailure(status: number, retryAfter?: string): Audio
   return { retry: false, invalidKey: false, bindingUnavailable: false, cooldownMs: 0 };
 }
 
-export type AudioProtocol = "audio.speech" | "audio.transcriptions";
+export interface ProviderModelRef {
+  id: string;
+  provider: "fish" | "chandra";
+  upstream: string;
+}
 
-export interface AudioDispatchSuccess<T> {
+export type ProviderRequestProtocol = "audio.speech" | "audio.transcriptions" | "documents.ocr";
+
+export interface ProviderDispatchSuccess<T> {
   ok: true;
   value: T;
   credential: ProviderCredential;
@@ -86,21 +91,21 @@ export interface AudioDispatchSuccess<T> {
   release: () => Promise<void>;
 }
 
-export type AudioDispatch<T> = AudioDispatchSuccess<T> | { ok: false; response: Response };
+export type ProviderDispatch<T> = ProviderDispatchSuccess<T> | { ok: false; response: Response };
 
 interface DispatchInput<T> {
   requestId: string;
   clientId: string;
-  protocol: AudioProtocol;
-  model: AudioModelRef;
-  call: (credential: FishCredential, signal: AbortSignal) => Promise<T>;
+  protocol: ProviderRequestProtocol;
+  model: ProviderModelRef;
+  call: (credential: ProviderCredential, signal: AbortSignal) => Promise<T>;
 }
 
 function unavailable(requestId: string, message: string, code: string) {
   return { ok: false as const, response: jsonError(503, message, code, requestId, null, 60) };
 }
 
-async function recordSuccess(db: any, model: AudioModelRef, credential: ProviderCredential, startedAt: number, requestId: string, clientId: string, protocol: AudioProtocol) {
+async function recordSuccess(db: any, model: ProviderModelRef, credential: ProviderCredential, startedAt: number, requestId: string, clientId: string, protocol: ProviderRequestProtocol) {
   const finished = new Date();
   await Promise.all([
     db.collection("credential_health").updateOne({ provider: model.provider, fingerprint: credential.fingerprint }, { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream, lastErrorStatus: null, updatedAt: finished } }, { upsert: true }),
@@ -109,7 +114,7 @@ async function recordSuccess(db: any, model: AudioModelRef, credential: Provider
   ]).catch(() => undefined);
 }
 
-async function recordFailure(db: any, model: AudioModelRef, fingerprint: string, decision: AudioFailureDecision, status: number, reason: string) {
+async function recordFailure(db: any, model: ProviderModelRef, fingerprint: string, decision: AudioFailureDecision, status: number, reason: string) {
   const now = new Date();
   const update: Record<string, unknown> = { lastErrorStatus: status, reason, updatedAt: now };
   const unset: Record<string, ""> = {};
@@ -125,10 +130,10 @@ async function recordFailure(db: any, model: AudioModelRef, fingerprint: string,
  * attempt holds that credential's admission lease; failover happens only before a
  * response is returned, so a stream never restarts after audio has been sent.
  */
-export async function dispatchFishAudio<T>(input: DispatchInput<T>): Promise<AudioDispatch<T>> {
+export async function dispatchProviderRequest<T>(input: DispatchInput<T>): Promise<ProviderDispatch<T>> {
   const { requestId, clientId, protocol, model } = input;
   const startedAt = Date.now();
-  const deadlineAt = startedAt + AUDIO_TOTAL_MS;
+  const deadlineAt = startedAt + PROVIDER_TOTAL_MS;
 
   let credentials: ProviderCredential[];
   try { credentials = await getProviderCredentials(model.provider); }
@@ -152,7 +157,7 @@ export async function dispatchFishAudio<T>(input: DispatchInput<T>): Promise<Aud
   let busy = false;
 
   for (const credential of ordered) {
-    if (failures.length >= AUDIO_MAX_ATTEMPTS) break;
+    if (failures.length >= PROVIDER_MAX_ATTEMPTS) break;
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) { failures.push({ status: 504 }); break; }
 
@@ -171,7 +176,7 @@ export async function dispatchFishAudio<T>(input: DispatchInput<T>): Promise<Aud
     };
 
     try {
-      const value = await input.call({ secret: credential.secret }, AbortSignal.timeout(Math.min(AUDIO_ATTEMPT_MS, remainingMs)));
+      const value = await input.call(credential, AbortSignal.timeout(Math.min(PROVIDER_ATTEMPT_MS, remainingMs)));
       await recordSuccess(db, model, credential, startedAt, requestId, clientId, protocol);
       return { ok: true, value, credential, release };
     } catch (error) {
@@ -180,7 +185,7 @@ export async function dispatchFishAudio<T>(input: DispatchInput<T>): Promise<Aud
         const decision = classifyAudioFailure(error.status, error.retryAfter);
         if (!decision.retry) {
           const clientStatus = error.status === 413 ? 413 : 400;
-          const message = error.providerMessage ? `The audio provider rejected the request: ${error.providerMessage}` : "The provider rejected the request parameters for this model.";
+          const message = error.providerMessage ? `The provider rejected the request: ${error.providerMessage}` : "The provider rejected the request parameters for this model.";
           return { ok: false, response: jsonError(clientStatus, message, clientStatus === 413 ? "request_too_large" : "invalid_audio_request", requestId, null, 60) };
         }
         await recordFailure(db, model, credential.fingerprint, decision, error.status, error.code);

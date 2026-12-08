@@ -61,9 +61,30 @@ describe("admin provider key management", () => {
     const response = await POST(request({ provider: "google", slot: 3, action: "save", label: "backup", secret: "new-private-secret" }));
     const body = await response.text();
     expect(response.status).toBe(200);
-    expect(mocks.probeProviderCredential).toHaveBeenCalledWith("google", "new-private-secret");
-    expect(mocks.saveProviderCredential).toHaveBeenCalledWith({ provider: "google", slot: 3, secret: "new-private-secret", label: "backup", probeStatus: 200 });
+    expect(mocks.probeProviderCredential).toHaveBeenCalledWith("google", "new-private-secret", {});
+    expect(mocks.saveProviderCredential).toHaveBeenCalledWith({ provider: "google", slot: 3, secret: "new-private-secret", fields: {}, label: "backup", probeStatus: 200 });
     expect(body).not.toContain("new-private-secret");
+  });
+
+  it("asks Chandra slots for the pipeline and version, and checks them before saving", async () => {
+    const missing = await POST(request({ provider: "chandra", slot: 1, action: "save", secret: "datalab-key" }));
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ error: expect.stringContaining("Pipeline ID") });
+    const badVersion = await POST(request({ provider: "chandra", slot: 1, action: "save", secret: "datalab-key", fields: { pipeline: "pl_sm94yZaubP7q", version: "v1" } }));
+    expect(badVersion.status).toBe(400);
+    expect(await badVersion.json()).toMatchObject({ error: expect.stringContaining("Pipeline version") });
+    expect(mocks.probeProviderCredential).not.toHaveBeenCalled();
+
+    mocks.probeProviderCredential.mockResolvedValueOnce({ status: 400, ok: false, problem: "Version 9 is not published. The latest published version of this pipeline is 1." });
+    const unpublished = await POST(request({ provider: "chandra", slot: 1, action: "save", secret: "datalab-key", fields: { pipeline: "pl_sm94yZaubP7q", version: "9" } }));
+    expect(unpublished.status).toBe(400);
+    expect(mocks.saveProviderCredential).not.toHaveBeenCalled();
+
+    const saved = await POST(request({ provider: "chandra", slot: 1, action: "save", secret: "datalab-key", fields: { pipeline: " pl_sm94yZaubP7q ", version: "1" } }));
+    expect(saved.status).toBe(200);
+    expect(mocks.probeProviderCredential).toHaveBeenLastCalledWith("chandra", "datalab-key", { pipeline: "pl_sm94yZaubP7q", version: "1" });
+    expect(mocks.saveProviderCredential).toHaveBeenCalledWith(expect.objectContaining({ provider: "chandra", fields: { pipeline: "pl_sm94yZaubP7q", version: "1" } }));
+    expect(await saved.text()).not.toContain("datalab-key");
   });
 
   it("rejects out-of-range slots before probing", async () => {

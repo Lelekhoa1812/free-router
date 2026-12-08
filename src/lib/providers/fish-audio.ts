@@ -1,3 +1,7 @@
+import { AudioProviderError } from "./errors";
+
+export { AudioProviderError };
+
 export const FISH_AUDIO_BASE_URL = "https://api.fish.audio";
 
 export const SPEECH_RESPONSE_FORMATS = ["mp3", "wav", "opus", "pcm"] as const;
@@ -25,13 +29,6 @@ export interface FishTranscription {
   text: string;
   duration?: number;
   language?: string;
-}
-
-export class AudioProviderError extends Error {
-  constructor(message: string, readonly status: number, readonly code: string, readonly providerMessage?: string, readonly retryAfter?: string) {
-    super(message);
-    this.name = "AudioProviderError";
-  }
 }
 
 /** Fish TTS request body. The model is selected with the `model` header, not the body. */

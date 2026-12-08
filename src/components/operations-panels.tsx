@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, HardDrive, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
 const ATLAS_FREE_CAPACITY = 512 * MB;
@@ -129,7 +129,7 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio";
+type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "ocr";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
@@ -141,9 +141,10 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-rerank" aria-selected={mode === "rerank"} aria-controls="play-panel" className={mode === "rerank" ? "active" : ""} onClick={() => setMode("rerank")}><ArrowDownUp size={14} /> Rerank <span>Retrieval</span></button>
       <button type="button" role="tab" id="play-tab-documents" aria-selected={mode === "documents"} aria-controls="play-panel" className={mode === "documents" ? "active" : ""} onClick={() => setMode("documents")}><FileText size={14} /> Documents <span>Parse</span></button>
       <button type="button" role="tab" id="play-tab-audio" aria-selected={mode === "audio"} aria-controls="play-panel" className={mode === "audio" ? "active" : ""} onClick={() => setMode("audio")}><AudioLines size={14} /> Audio <span>Speech</span></button>
+      <button type="button" role="tab" id="play-tab-ocr" aria-selected={mode === "ocr"} aria-controls="play-panel" className={mode === "ocr" ? "active" : ""} onClick={() => setMode("ocr")}><FileText size={14} /> OCR <span>Pages</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -699,6 +700,61 @@ function TranscriptionPlayground({ onDone }: { onDone: (id: string) => void }) {
     <ServiceInspector title="Transcription inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
       {result && <div className="embedding-result-summary"><div><span>Duration</span><b>{typeof result.duration === "number" ? `${result.duration.toFixed(1)} s` : "—"}</b></div><div><span>Language</span><b>{result.language || "—"}</b></div><div><span>Characters</span><b>{typeof result.text === "string" ? result.text.length : "—"}</b></div></div>}
       {result?.text && <div className="audio-transcript"><b>Transcript</b><p>{result.text}</p></div>}
+    </ServiceInspector>
+  </div>;
+}
+
+function OcrPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/ocr/models");
+  const [model, setModel] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [view, setView] = useState<"rendered" | "raw">("rendered");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Choose a PDF, PNG or JPEG");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+  const maxBytes = 4 * 1024 * 1024;
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model || !file) return;
+    if (file.size > maxBytes) { setError("The file must be 4 MiB or smaller. Compress the scan or split the PDF, then try again."); return; }
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Reading the document through the selected OCR model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const response = await fetch("/api/admin/playground/ocr", { method: "POST", headers: { accept: "application/json" }, body: buildOcrPlaygroundForm(file, model), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(audioErrorMessage(data, response.status, "OCR request failed"));
+      const durationMs = Date.now() - started;
+      setResult({ ...data, durationMs, provider: models.find((item) => item.id === model)?.provider || "chandra", accountSlot: response.headers.get("x-freerouter-account-slot") || "—" });
+      setPhase("OCR completed"); onDone(data?.request_id || "ocr-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "OCR request failed."); setPhase("OCR failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const summary = result ? JSON.stringify({ model: result.model, page_count: result.page_count, pages_read: result.pages?.length ?? 0, failed_pages: result.failed_pages ?? [], account_slot: result.accountSlot }, null, 2) : "";
+  return <div className="playground-layout" aria-label="OCR playground">
+    <section className="play-composer" aria-label="OCR request composer">
+      <PlaygroundHeader kicker="DOCUMENT OCR" title="Read a scanned document" description="Upload one PDF of up to 30 pages, or one PNG or JPEG page. The result comes back as Markdown per page, through the same key rotation as the API." status="Multipart upload" />
+      <label className="play-control embedding-model-control">OCR model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading OCR models…" : "Select an OCR model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><FileText size={18}/><b>No OCR models are enabled</b><span>Add a Chandra OCR slot on the Providers page to enable document OCR.</span></div>}
+      <label className="play-control">Document<input className="field" type="file" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" disabled={busy} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(""); }} />{file && <span className="optional-label">{file.name} · {(file.size / 1024).toFixed(0)} KiB</span>}</label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> The document is sent once to the selected pipeline. Pages beyond 30 are rejected, not split.<small>{modelsError ? "Model list may be stale" : `${models.length} OCR model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !file}><FileText size={15} /> Read document</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="OCR inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {result && <div className="embedding-result-summary"><div><span>Pages</span><b>{result.page_count ?? "—"}</b></div><div><span>Read</span><b>{result.pages?.length ?? 0}</b></div><div><span>Failed</span><b>{result.failed_pages?.length ?? 0}</b></div></div>}
+      {result?.markdown && <div className="ocr-result"><div className="ocr-result-tabs" role="tablist" aria-label="OCR output view"><button type="button" role="tab" aria-selected={view === "rendered"} className={view === "rendered" ? "active" : ""} onClick={() => setView("rendered")}>Rendered</button><button type="button" role="tab" aria-selected={view === "raw"} className={view === "raw" ? "active" : ""} onClick={() => setView("raw")}>Markdown</button></div>{view === "rendered" ? <MarkdownPreview content={result.markdown} /> : <pre className="ocr-raw">{result.markdown}</pre>}</div>}
     </ServiceInspector>
   </div>;
 }

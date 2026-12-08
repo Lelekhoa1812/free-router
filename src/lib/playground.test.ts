@@ -93,3 +93,15 @@ describe("retrieval playground request builders", () => {
     expect(() => buildDocumentPlaygroundForm(page, "nvidia/nvidia/nemotron-3.5-parse", "9500")).toThrow(/1 to 9000/);
   });
 });
+
+import { buildOcrPlaygroundForm } from "@/lib/playground";
+
+describe("OCR playground request builder", () => {
+  it("sends one document with an explicit model and no alias", () => {
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "scan.pdf", { type: "application/pdf" });
+    const form = buildOcrPlaygroundForm(file, "chandra/ocr");
+    expect(form.get("model")).toBe("chandra/ocr");
+    expect(form.get("file")).toBeInstanceOf(File);
+    expect(() => buildOcrPlaygroundForm(file, "fr-auto")).toThrow(/concrete OCR model/);
+  });
+});

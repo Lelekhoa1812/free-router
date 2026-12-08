@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { MAX_UPLOAD_BYTES, parseTranscriptionForm, readBoundedBody } from "@/lib/audio-requests";
 import { jsonError, sameOrigin } from "@/lib/http";
 import { TRANSCRIPTION_MODEL_BY_ID } from "@/lib/models/audio-catalog";
-import { dispatchFishAudio } from "@/lib/providers/audio-routing";
+import { dispatchProviderRequest } from "@/lib/providers/provider-routing";
 import { fishTranscribe } from "@/lib/providers/fish-audio";
 
 export const runtime = "nodejs";
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   const model = TRANSCRIPTION_MODEL_BY_ID.get(input.model);
   if (!model || model.status !== "ready") return jsonError(404, "Transcription model not found", "model_not_found", requestId, "model");
 
-  const dispatched = await dispatchFishAudio({
+  const dispatched = await dispatchProviderRequest({
     requestId,
     clientId: "admin-playground",
     protocol: "audio.transcriptions",

@@ -65,7 +65,7 @@ describe("Mistral OpenAI-compatible provider transport",()=>{
   it("uses the Mistral v1 chat endpoint, Bearer auth and streamed OpenAI request body",async()=>{
     const fetchMock=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response("",{status:200}));
     try {
-      await upstreamChat(mistral,{provider:"mistral",slot:1,label:"Mistral key",secret:"test-secret",fingerprint:"fp"},{model:mistral.id,messages:[{role:"user",content:"hello"}],tools:[{type:"function",function:{name:"lookup",parameters:{type:"object"}}}],tool_choice:"required"});
+      await upstreamChat(mistral,{provider:"mistral",slot:1,label:"Mistral key",secret:"test-secret",fields:{},fingerprint:"fp"},{model:mistral.id,messages:[{role:"user",content:"hello"}],tools:[{type:"function",function:{name:"lookup",parameters:{type:"object"}}}],tool_choice:"required"});
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url,init]=fetchMock.mock.calls[0];
       expect(url).toBe("https://api.mistral.ai/v1/chat/completions");
@@ -134,7 +134,7 @@ describe("TokenHarbor provider compatibility", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200 }));
     const profile = MODEL_BY_ID.get("tokenharbor/deepseek-v4-flash:free")!;
     try {
-      await upstreamChat(profile, { provider: "tokenharbor", slot: 1, label: "TokenHarbor key", secret: "test-secret", fingerprint: "fp" }, { model: profile.id, messages: [{ role: "user", content: "hello" }] });
+      await upstreamChat(profile, { provider: "tokenharbor", slot: 1, label: "TokenHarbor key", secret: "test-secret", fields: {}, fingerprint: "fp" }, { model: profile.id, messages: [{ role: "user", content: "hello" }] });
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe("https://tokenharbor.ai/v1/chat/completions");

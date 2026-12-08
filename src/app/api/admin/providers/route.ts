@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { readJson, sameOrigin } from "@/lib/http";
 import { env } from "@/lib/env";
 import { getProviderCredentials, getProviderCredentialSlots, probeProviderCredential, removeProviderCredential, renameProviderSlot, saveProviderCredential, type ProviderId } from "@/lib/providers/credentials";
+import { parseCredentialFields } from "@/lib/providers/credential-fields";
 
 export const runtime = "nodejs";
 
@@ -28,8 +29,11 @@ export async function POST(request: Request) {
       const label = typeof value.label === "string" ? value.label.trim() : "";
       if (!secret || secret.length > 8192) return Response.json({ error: "invalid_secret" }, { status: 400 });
       if (label.length > 80) return Response.json({ error: "invalid_label" }, { status: 400 });
-      const result = await probeProviderCredential(providerId, secret);
-      const saved = await saveProviderCredential({ provider: providerId, slot, secret, label: label || undefined, probeStatus: result.status });
+      const extra = parseCredentialFields(providerId, value.fields);
+      if (extra.error) return Response.json({ error: extra.error }, { status: 400 });
+      const result = await probeProviderCredential(providerId, secret, extra.fields);
+      if (result.problem) return Response.json({ error: result.problem }, { status: 400 });
+      const saved = await saveProviderCredential({ provider: providerId, slot, secret, fields: extra.fields, label: label || undefined, probeStatus: result.status });
       return Response.json({ ok: true, health: saved.authStatus, probeStatus: result.status }, { status: 200, headers: { "cache-control": "no-store" } });
     }
 
@@ -50,7 +54,7 @@ export async function POST(request: Request) {
     if (!credential) return Response.json({ error: "credential_not_found" }, { status: 404 });
     if (value.action === "reveal") {
       await db.collection("audit_events").insertOne({ action: "provider_credential_revealed", provider: providerId, slot, fingerprint: String(credential.fingerprint).slice(0, 10), createdAt: new Date() });
-      return Response.json({ secret: credential.secret }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ secret: credential.secret, fields: credential.fields }, { headers: { "cache-control": "no-store" } });
     }
     const query = { provider: providerId, fingerprint: credential.fingerprint };
     if (value.action === "pause" || value.action === "resume") {
@@ -58,7 +62,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
     }
     if (value.action === "retest") {
-      const result = await probeProviderCredential(providerId, credential.secret);
+      const result = await probeProviderCredential(providerId, credential.secret, credential.fields);
       const authStatus = result.ok ? "healthy" : result.status === 401 ? "invalid" : result.status === 429 ? "rate_limited" : "unknown";
       await db.collection<any>("credential_health").updateOne(query, { $set: { authStatus, lastRetestAt: new Date(), lastErrorStatus: result.ok ? null : result.status, updatedAt: new Date() } }, { upsert: true });
       return Response.json({ ok: result.ok, status: authStatus, probeStatus: result.status }, { status: result.ok ? 200 : 502, headers: { "cache-control": "no-store" } });

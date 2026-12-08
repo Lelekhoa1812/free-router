@@ -18,7 +18,7 @@ vi.mock("@/lib/redis", () => ({
 }));
 
 import { AudioProviderError } from "./fish-audio";
-import { classifyAudioFailure, dispatchFishAudio, parseRetryAfterSeconds, rotateFrom, selectAudioCandidates, streamWithRelease } from "./audio-routing";
+import { classifyAudioFailure, dispatchProviderRequest, parseRetryAfterSeconds, rotateFrom, selectAudioCandidates, streamWithRelease } from "./provider-routing";
 
 const model = { id: "fish/s3-pro-free", provider: "fish" as const, upstream: "s3-pro-free" };
 
@@ -84,7 +84,7 @@ describe("classifyAudioFailure", () => {
   });
 });
 
-describe("dispatchFishAudio", () => {
+describe("dispatchProviderRequest", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.collections.clear();
@@ -101,9 +101,9 @@ describe("dispatchFishAudio", () => {
     const call = vi.fn()
       .mockRejectedValueOnce(new AudioProviderError("Fish Audio speech synthesis failed", 402, "upstream_402", "Insufficient API credit"))
       .mockResolvedValueOnce("audio-from-slot-2");
-    const result = await dispatchFishAudio(input(call));
+    const result = await dispatchProviderRequest(input(call));
     expect(result).toMatchObject({ ok: true, value: "audio-from-slot-2", credential: { slot: 2 } });
-    expect(call.mock.calls.map((args) => args[0])).toEqual([{ secret: "secret-1" }, { secret: "secret-2" }]);
+    expect(call.mock.calls.map((args) => args[0])).toEqual([expect.objectContaining({ secret: "secret-1" }), expect.objectContaining({ secret: "secret-2" })]);
     expect(mocks.releaseAdmission).toHaveBeenCalledTimes(1);
     const bindingUpdate = collection("audio_bindings").updateOne.mock.calls[0];
     expect(bindingUpdate[0]).toEqual({ provider: "fish", model: "s3-pro-free", fingerprint: "fp1" });
@@ -120,14 +120,14 @@ describe("dispatchFishAudio", () => {
       .mockRejectedValueOnce(creditError())
       .mockRejectedValueOnce(creditError())
       .mockResolvedValueOnce("funded");
-    const result = await dispatchFishAudio(input(call));
+    const result = await dispatchProviderRequest(input(call));
     expect(result).toMatchObject({ ok: true, value: "funded", credential: { slot: 1 } });
     expect(call).toHaveBeenCalledTimes(6);
   });
 
   it("stops at once on a request error from Fish, without touching other credentials", async () => {
     const call = vi.fn().mockRejectedValue(new AudioProviderError("Fish Audio speech synthesis failed", 400, "upstream_400", "Reference not found"));
-    const result = await dispatchFishAudio(input(call));
+    const result = await dispatchProviderRequest(input(call));
     expect(call).toHaveBeenCalledTimes(1);
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -138,7 +138,7 @@ describe("dispatchFishAudio", () => {
 
   it("returns 503 after every healthy credential fails with a retryable error", async () => {
     const call = vi.fn().mockRejectedValue(new AudioProviderError("Fish Audio speech synthesis failed", 503, "upstream_503"));
-    const result = await dispatchFishAudio(input(call));
+    const result = await dispatchProviderRequest(input(call));
     expect(call).toHaveBeenCalledTimes(3);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(503);
@@ -147,7 +147,7 @@ describe("dispatchFishAudio", () => {
   it("returns 429 when every account is busy, without calling Fish", async () => {
     mocks.checkAdmission.mockResolvedValue({ allowed: false, retryAfter: 2 });
     const call = vi.fn();
-    const result = await dispatchFishAudio(input(call));
+    const result = await dispatchProviderRequest(input(call));
     expect(call).not.toHaveBeenCalled();
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(429);
@@ -155,13 +155,13 @@ describe("dispatchFishAudio", () => {
 
   it("reports 503 when no credential is configured", async () => {
     mocks.getProviderCredentials.mockResolvedValue([]);
-    const result = await dispatchFishAudio(input(vi.fn()));
+    const result = await dispatchProviderRequest(input(vi.fn()));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(503);
   });
 
   it("holds the admission lease until a streamed body is fully read", async () => {
-    const result = await dispatchFishAudio(input(vi.fn().mockResolvedValue("stream")));
+    const result = await dispatchProviderRequest(input(vi.fn().mockResolvedValue("stream")));
     expect(result.ok).toBe(true);
     expect(mocks.releaseAdmission).not.toHaveBeenCalled();
     if (result.ok) await result.release();

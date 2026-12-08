@@ -33,6 +33,9 @@ export const ENDPOINT_DOCS = {
     { method: "GET", path: "/v1/models?type=document", title: "Discover document models", description: "Lists document parsing model IDs that have a healthy NVIDIA credential and that this key may use.", auth: "client", scope: "documents" },
     { method: "POST", path: "/v1/documents/parse", title: "Parse a document page", description: "Extracts Markdown with layout tokens from one PNG or JPEG page uploaded as multipart form data.", auth: "client", scope: "documents" },
   ] satisfies EndpointDoc[],
+  ocr: [
+    { method: "POST", path: "/v1/documents/ocr", title: "Read a document", description: "Reads one PDF of up to 30 pages, or one PNG or JPEG page, with a named OCR model and returns Markdown for each page. Pages that could not be read are listed with a reason.", auth: "client", scope: "documents" },
+  ] satisfies EndpointDoc[],
   audio: [
     { method: "POST", path: "/v1/audio/speech", title: "Text to speech", description: "Streams Fish Audio speech for one named speech model as MP3, WAV, Opus, or PCM. Audio starts playing as it is generated.", auth: "client", scope: "audio" },
     { method: "POST", path: "/v1/audio/transcriptions", title: "Speech to text", description: "Transcribes one uploaded audio file (up to 4 MiB) with a named transcription model and returns plain text.", auth: "client", scope: "audio" },

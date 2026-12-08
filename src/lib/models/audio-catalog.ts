@@ -34,7 +34,5 @@ export const TRANSCRIPTION_MODELS: TranscriptionModelProfile[] = [
   { id: "fish/transcribe-2-pro", kind: "transcription", provider: "fish", upstream: "transcribe-2-pro", label: "Fish Transcribe 2 Pro", tier: "credit", status: "ready" },
 ];
 
-export type AudioModelRef = Pick<SpeechModelProfile, "id" | "provider" | "upstream">;
-
 export const SPEECH_MODEL_BY_ID = new Map(SPEECH_MODELS.map((model) => [model.id, model]));
 export const TRANSCRIPTION_MODEL_BY_ID = new Map(TRANSCRIPTION_MODELS.map((model) => [model.id, model]));

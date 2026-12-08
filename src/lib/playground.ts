@@ -99,3 +99,11 @@ export function buildDocumentPlaygroundForm(file: File, model: string, maxOutput
   }
   return form;
 }
+
+export function buildOcrPlaygroundForm(file: File, model: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete OCR model; aliases are not supported.");
+  const form = new FormData();
+  form.append("file", file, file.name || "document");
+  form.append("model", model);
+  return form;
+}
