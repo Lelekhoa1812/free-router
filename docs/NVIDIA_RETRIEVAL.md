@@ -9,7 +9,7 @@ This records the dated live probes behind FreeRouter's rerank, document parsing 
 | `POST /v1/rerank` | `nvidia/nvidia/nemotron-3.5-rerank-8b` | `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking` | Direct and route-level live calls ranked the Paris passage first and the banana passage last; `top_n`, `return_documents` and END trimming verified |
 | `POST /v1/rerank` | `nvidia/nvidia/nemotron-3.5-rerank-1b` | `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking` | Same ordering check passed |
 | `POST /v1/documents/parse` | `nvidia/nvidia/nemotron-3.5-parse` | `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse` | Sample JPEG returned 3,258 characters including the CUDA heading and Compute Capability section, `finish_reason: stop`, 677 output tokens. A blank PNG returned 200 |
-| Chat (experimental) | `nvidia/nvidia/nemotron-3.5-bolt-e4b` | `integrate.api.nvidia.com/v1/chat/completions` | Non-streaming and streaming direct calls returned `ready`. Default thinking answered "9.8 is larger than 9.11" with zero reasoning tokens billed |
+| Chat (experimental, not routable) | `nvidia/nvidia/nemotron-3.5-bolt-e4b` | `integrate.api.nvidia.com/v1/chat/completions` | Non-streaming and streaming direct calls returned `ready`. Default thinking answered "9.8 is larger than 9.11" with zero reasoning tokens billed |
 
 ## Probe results
 
@@ -35,7 +35,7 @@ This records the dated live probes behind FreeRouter's rerank, document parsing 
 - **Relevance is the sigmoid of NVIDIA's logit.** It preserves order, and every observed logit maps into (0, 1).
 - **Invalid keys and unentitled models both return 403 on NVIDIA.** The routing layer treats 401, 402, 403, 404 and 410 as binding-level unavailability for that model, and marks the credential invalid only on 401.
 - **The parse upload limit is 4 MiB.** Vercel caps function request bodies near 4.5 MB, below NVIDIA's 100 MiB multipart limit.
-- **Bolt stays experimental** until a production gateway stream passes, and it is not added to any alias.
+- **Bolt stays experimental.** The chat route serves only `ready` models, and every `ready` text model must belong to an auto-routing alias. Promoting Bolt would therefore change `fr-auto` traffic, which needs an explicit routing decision. Until then the gateway returns `model_not_found` for it, so the production gateway stream test cannot run.
 
 ## Not enabled in this release
 
