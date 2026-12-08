@@ -2,58 +2,12 @@ import { randomUUID } from "node:crypto";
 import { authenticateClient } from "@/lib/auth/client";
 import { jsonError, readJson } from "@/lib/http";
 import { RERANK_MODEL_BY_ID, type RerankModelProfile } from "@/lib/models/retrieval-catalog";
+import { validateRerankBody } from "@/lib/retrieval-requests";
 import { dispatchNvidiaRetrieval } from "@/lib/providers/retrieval-routing";
-import { fitRerankDocuments, RERANK_TRUNCATE_MODES, RetrievalRequestError, upstreamRerank, type CanonicalRerankRequest } from "@/lib/providers/nvidia-retrieval";
+import { fitRerankDocuments, RetrievalRequestError, upstreamRerank, type CanonicalRerankRequest } from "@/lib/providers/nvidia-retrieval";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
-
-const allowedFields = new Set(["model", "query", "documents", "top_n", "truncate", "return_documents"]);
-const MAX_DOCUMENTS = 100;
-const MAX_QUERY_CHARS = 8_192;
-const MAX_DOCUMENT_CHARS = 200_000;
-const MAX_TOTAL_CHARS = 256_000;
-
-type Invalid = { message: string; code: string; param: string };
-
-function validateBody(value: unknown): { body?: CanonicalRerankRequest; error?: Invalid } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { error: { message: "Request body must be a JSON object.", code: "invalid_request", param: "body" } };
-  const body = value as Record<string, unknown>;
-  for (const key of Object.keys(body)) if (!allowedFields.has(key)) return { error: { message: `Unsupported field: ${key}.`, code: "unsupported_parameter", param: key } };
-  if (typeof body.model !== "string" || !body.model) return { error: { message: "model is required.", code: "missing_required_parameter", param: "model" } };
-  if (typeof body.query !== "string" || !body.query.trim()) return { error: { message: "query must be a non-empty string.", code: "invalid_query", param: "query" } };
-  if (body.query.length > MAX_QUERY_CHARS) return { error: { message: `query must be at most ${MAX_QUERY_CHARS} characters.`, code: "input_too_large", param: "query" } };
-  if (!Array.isArray(body.documents) || body.documents.length < 1) return { error: { message: "documents must be a non-empty array of strings.", code: "invalid_documents", param: "documents" } };
-  if (body.documents.length > MAX_DOCUMENTS) return { error: { message: `documents supports at most ${MAX_DOCUMENTS} passages per request.`, code: "batch_too_large", param: "documents" } };
-  if (!body.documents.every((document) => typeof document === "string" && document.trim().length > 0)) {
-    return { error: { message: "Every document must be a non-empty string.", code: "invalid_documents", param: "documents" } };
-  }
-  const documents = body.documents as string[];
-  if (documents.some((document) => document.length > MAX_DOCUMENT_CHARS)) return { error: { message: `Each document must be at most ${MAX_DOCUMENT_CHARS} characters.`, code: "input_too_large", param: "documents" } };
-  if (documents.reduce((sum, document) => sum + document.length, body.query.length) > MAX_TOTAL_CHARS) {
-    return { error: { message: `query and documents together must be at most ${MAX_TOTAL_CHARS} characters.`, code: "input_too_large", param: "documents" } };
-  }
-  if (body.top_n !== undefined && (!Number.isSafeInteger(body.top_n) || Number(body.top_n) < 1 || Number(body.top_n) > documents.length)) {
-    return { error: { message: "top_n must be an integer from 1 to the number of documents.", code: "invalid_top_n", param: "top_n" } };
-  }
-  const truncate = body.truncate ?? "NONE";
-  if (typeof truncate !== "string" || !(RERANK_TRUNCATE_MODES as readonly string[]).includes(truncate)) {
-    return { error: { message: "truncate must be NONE or END.", code: "invalid_truncate", param: "truncate" } };
-  }
-  if (body.return_documents !== undefined && typeof body.return_documents !== "boolean") {
-    return { error: { message: "return_documents must be a boolean.", code: "invalid_return_documents", param: "return_documents" } };
-  }
-  return {
-    body: {
-      model: body.model,
-      query: body.query,
-      documents,
-      top_n: body.top_n as number | undefined,
-      truncate: truncate as CanonicalRerankRequest["truncate"],
-      return_documents: body.return_documents === true,
-    },
-  };
-}
 
 /** Each passage is scored with the query, so the query is counted once per passage. */
 function tokenEstimate(query: string, documents: string[]) {
@@ -70,8 +24,8 @@ export async function POST(request: Request) {
     if (message === "unsupported_content_type" || message === "unsupported_encoding") return jsonError(415, "Send an uncompressed application/json request.", "unsupported_media_type", requestId);
     return jsonError(400, "Request body is not valid JSON.", "invalid_json", requestId);
   }
-  const validated = validateBody(parsed);
-  if (!validated.body) return jsonError(400, validated.error!.message, validated.error!.code, requestId, validated.error!.param);
+  const validated = validateRerankBody(parsed);
+  if (!validated.body) return jsonError(validated.error!.status, validated.error!.message, validated.error!.code, requestId, validated.error!.param);
   const body = validated.body;
 
   const auth = await authenticateClient(request, "rerank", body.model);
