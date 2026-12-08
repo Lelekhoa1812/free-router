@@ -131,7 +131,7 @@ export function ModelsPanel({ models, providerLabels = {} }: { models: RegistryM
                         <Chevron size={14} aria-hidden="true" />
                         <ProviderMark provider={group.provider} />
                         <b>{group.label}</b>
-                        <span>{group.models.length} {group.models.length === 1 ? "model" : "models"} · {ready} ready</span>
+                        <span className="model-group-count">{group.models.length} {group.models.length === 1 ? "model" : "models"} · {ready} ready</span>
                       </button>
                     </th>
                   </tr>
