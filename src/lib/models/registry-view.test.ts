@@ -24,3 +24,22 @@ describe("model registry view", () => {
     expect(rows[0]?.context).toBe(1_048_576);
   });
 });
+
+import { groupByProvider } from "@/lib/models/registry-view";
+
+describe("groupByProvider", () => {
+  const row = (id: string, provider: string, label = id) => ({ id, label, provider, context: null, maxOutput: null, text: "passed", tools: "unknown", schema: "unknown", vision: "unknown", status: "ready" });
+
+  it("groups rows by provider, sorts groups by display label, and keeps each group's row order", () => {
+    const rows = [row("n1", "nvidia"), row("g1", "google"), row("n2", "nvidia"), row("g2", "google")];
+    const labels: Record<string, string> = { nvidia: "NVIDIA", google: "Google AI Studio" };
+    const groups = groupByProvider(rows, (provider) => labels[provider] ?? provider);
+    expect(groups.map((group) => group.label)).toEqual(["Google AI Studio", "NVIDIA"]);
+    expect(groups[1].models.map((model) => model.id)).toEqual(["n1", "n2"]);
+    expect(groups[0].models.map((model) => model.id)).toEqual(["g1", "g2"]);
+  });
+
+  it("returns no groups for no rows", () => {
+    expect(groupByProvider([], (provider) => provider)).toEqual([]);
+  });
+});

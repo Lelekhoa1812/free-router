@@ -19,6 +19,13 @@ function formatDuplicateTooltip(provider: Provider, duplicates: DuplicateSlotRef
 }
 
 export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers: Provider[]; onRefresh: () => Promise<void>; onToast: (message: string) => void }) {
+  const [shown, setShown] = useState<string[] | null>(null);
+  const visibleIds = shown ?? providers.map((provider) => provider.id);
+  const visibleProviders = providers.filter((provider) => visibleIds.includes(provider.id));
+  function toggleShown(id: string) {
+    const current = shown ?? providers.map((provider) => provider.id);
+    setShown(current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  }
   const [editing, setEditing] = useState<{ provider: Provider; slot: Slot } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -113,7 +120,22 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
   return <>
     <section className="panel section-card">
       <div className="section-title"><div><h2>Provider accounts</h2><p>Encrypted key slots are stored in MongoDB. Changes take effect on the next request; double-click any key name to rename it.</p></div></div>
-      <div className="provider-cards">{providers.map((provider) => <article className="provider-card" key={provider.id}>
+      <div className="provider-filter" role="group" aria-label="Show providers">
+        <span className="provider-filter-label">Show</span>
+        {providers.map((provider) => (
+          <label key={provider.id} className={`provider-filter-option ${visibleIds.includes(provider.id) ? "active" : ""}`}>
+            <input type="checkbox" checked={visibleIds.includes(provider.id)} onChange={() => toggleShown(provider.id)} />
+            <span>{provider.label}</span>
+            <small>{provider.configured}/{provider.slots.length}</small>
+          </label>
+        ))}
+        <span className="provider-filter-actions">
+          <button type="button" className="text-button" onClick={() => setShown(null)} disabled={shown === null}>All</button>
+          <button type="button" className="text-button" onClick={() => setShown([])} disabled={visibleIds.length === 0}>None</button>
+          <span className="provider-filter-count">{visibleProviders.length} of {providers.length} shown</span>
+        </span>
+      </div>
+      <div className="provider-cards">{visibleProviders.map((provider) => <article className="provider-card" key={provider.id}>
         <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{provider.configured} configured credentials · slot number preserves account quota grouping</p></div><span className={`badge ${provider.configured ? "green" : "amber"}`}><span className="dot"/>{provider.configured} / {provider.slots.length}</span></div>
         <div className="provider-key-list">{provider.slots.map((slot) => {
           const duplicates = slot.duplicates ?? [];

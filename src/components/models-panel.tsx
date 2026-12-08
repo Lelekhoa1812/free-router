@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Search } from "lucide-react";
-import { formatTokenCount, viewModels, type ContextBand, type ModelSortKey, type ModelTask, type RegistryModel } from "@/lib/models/registry-view";
+import { Fragment, useMemo, useState } from "react";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Search } from "lucide-react";
+import { ProviderMark } from "@/components/provider-mark";
+import { formatTokenCount, groupByProvider, viewModels, type ContextBand, type ModelSortKey, type ModelTask, type RegistryModel } from "@/lib/models/registry-view";
 
 const STATUSES = ["ready", "experimental", "unavailable", "restricted"] as const;
 const TASKS: { id: ModelTask; label: string }[] = [
@@ -25,8 +26,9 @@ function Badge({ value }: { value: string }) {
   return <span className={`badge ${tone}`}><span className="dot" />{value}</span>;
 }
 
-export function ModelsPanel({ models }: { models: RegistryModel[] }) {
+export function ModelsPanel({ models, providerLabels = {} }: { models: RegistryModel[]; providerLabels?: Record<string, string> }) {
   const [search, setSearch] = useState("");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<string[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [tasks, setTasks] = useState<ModelTask[]>([]);
@@ -41,6 +43,10 @@ export function ModelsPanel({ models }: { models: RegistryModel[] }) {
   const rows = useMemo(
     () => viewModels(models, { search, statuses, providers, tasks, contextBand, sortKey, sortDirection }),
     [models, search, statuses, providers, tasks, contextBand, sortKey, sortDirection],
+  );
+  const groups = useMemo(
+    () => groupByProvider(rows, (provider) => providerLabels[provider] ?? provider),
+    [rows, providerLabels],
   );
 
   function toggle<T extends string>(current: T[], value: T, set: (next: T[]) => void) {
@@ -113,19 +119,38 @@ export function ModelsPanel({ models }: { models: RegistryModel[] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((model) => (
-              <tr key={model.id}>
-                <td><b>{model.label}</b><small className="table-sub mono">{model.id}</small></td>
-                <td><span className="capitalize">{model.provider}</span></td>
-                <td>{formatTokenCount(model.context)}</td>
-                <td>{formatTokenCount(model.maxOutput)}</td>
-                <td><Badge value={model.text} /></td>
-                <td><Badge value={model.tools} /></td>
-                <td><Badge value={model.schema} /></td>
-                <td><Badge value={model.vision} /></td>
-                <td><Badge value={model.status} /></td>
-              </tr>
-            ))}
+            {groups.map((group) => {
+              const open = !collapsed.includes(group.provider);
+              const ready = group.models.filter((model) => model.status === "ready").length;
+              const Chevron = open ? ChevronDown : ArrowRight;
+              return (
+                <Fragment key={group.provider}>
+                  <tr className="model-group-row">
+                    <th colSpan={9}>
+                      <button type="button" className="model-group-toggle" aria-expanded={open} onClick={() => toggle(collapsed, group.provider, setCollapsed)}>
+                        <Chevron size={14} aria-hidden="true" />
+                        <ProviderMark provider={group.provider} />
+                        <b>{group.label}</b>
+                        <span>{group.models.length} {group.models.length === 1 ? "model" : "models"} · {ready} ready</span>
+                      </button>
+                    </th>
+                  </tr>
+                  {open && group.models.map((model) => (
+                    <tr key={model.id}>
+                      <td><b>{model.label}</b><small className="table-sub mono">{model.id}</small></td>
+                      <td><span className="capitalize">{model.provider}</span></td>
+                      <td>{formatTokenCount(model.context)}</td>
+                      <td>{formatTokenCount(model.maxOutput)}</td>
+                      <td><Badge value={model.text} /></td>
+                      <td><Badge value={model.tools} /></td>
+                      <td><Badge value={model.schema} /></td>
+                      <td><Badge value={model.vision} /></td>
+                      <td><Badge value={model.status} /></td>
+                    </tr>
+                  ))}
+                </Fragment>
+              );
+            })}
             {!rows.length && <tr><td colSpan={9}><span className="muted">No models match these filters.</span></td></tr>}
           </tbody>
         </table>

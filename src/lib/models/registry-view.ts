@@ -42,6 +42,25 @@ export function formatTokenCount(value: number | null): string {
   return value.toLocaleString();
 }
 
+export interface ModelGroup {
+  provider: string;
+  label: string;
+  models: RegistryModel[];
+}
+
+/** Groups already-filtered rows by provider. Each group keeps the rows' order; groups are sorted by their display label. */
+export function groupByProvider(rows: RegistryModel[], labelFor: (provider: string) => string): ModelGroup[] {
+  const groups = new Map<string, RegistryModel[]>();
+  for (const row of rows) {
+    const list = groups.get(row.provider) ?? [];
+    list.push(row);
+    groups.set(row.provider, list);
+  }
+  return [...groups.entries()]
+    .map(([provider, models]) => ({ provider, label: labelFor(provider), models }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+}
+
 export function viewModels(models: RegistryModel[], query: ModelRegistryQuery): RegistryModel[] {
   const search = query.search.trim().toLowerCase();
   const filtered = models.filter((model) => {
