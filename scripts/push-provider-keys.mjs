@@ -59,9 +59,20 @@ async function startChrome() {
   throw new Error('Chrome did not open its debugging port.');
 }
 
-async function pageTarget() {
+async function findPage() {
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
-  const page = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+  return targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+}
+
+async function pageTarget() {
+  let page = await findPage();
+  if (!page) {
+    await fetch(`http://127.0.0.1:${debugPort}/json/new?${encodeURIComponent(`${appUrl}/`)}`, { method: 'PUT' });
+    for (let attempt = 0; attempt < 20 && !page; attempt += 1) {
+      await sleep(500);
+      page = await findPage();
+    }
+  }
   if (!page) throw new Error('No Chrome page target found.');
   return page;
 }
