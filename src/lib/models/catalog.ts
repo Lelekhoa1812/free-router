@@ -58,10 +58,10 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["tokenharbor","deepseek-v4.1-flash:free","DeepSeek V4.1 Flash (Free)",null,null,"unknown","unknown","unknown","unknown","fast","experimental","ID corrected 9 Dec 2026: deepseek-v4-flash:free is not a TokenHarbor model. :free models never charge the wallet (no card, 60 RPM and 1,800 per hour, rolling 7-day allowance) once enabled under Data & privacy. Not yet probed: no TokenHarbor key is configured."],
   // Groq Free plan reviewed 9 December 2026: only the gpt-oss models remain; the Llama models were shut down on 16 August 2026.
   ["groq","llama-3.3-70b-versatile","Llama 3.3 70B Versatile",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
-  ["groq","openai/gpt-oss-120b","GPT-OSS 120B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Upstream ID corrected to Groq's openai/ form; not yet probed (no Groq key)."],
-  ["groq","openai/gpt-oss-20b","GPT-OSS 20B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Upstream ID corrected to Groq's openai/ form; not yet probed (no Groq key)."],
+  ["groq","openai/gpt-oss-120b","GPT-OSS 120B",131072,32768,"unknown","unknown","unknown","unsupported","fast","experimental","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Upstream ID corrected to Groq's openai/ form. Experimental until a live probe passes; no Groq key is configured yet."],
+  ["groq","openai/gpt-oss-20b","GPT-OSS 20B",131072,32768,"unknown","unknown","unknown","unsupported","fast","experimental","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Upstream ID corrected to Groq's openai/ form. Experimental until a live probe passes; no Groq key is configured yet."],
   ["groq","llama-3.1-8b-instant","Llama 3.1 8B Instant",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
-  ["groq","whisper-large-v3","Whisper Large v3",null,null,"unsupported","unsupported","unsupported","unsupported","fast","ready","Groq Free plan audio route, reviewed 11 November 2026: 20 RPM, 2,000 RPD, 7,200 audio seconds per hour, 28,800 per day."],
+  ["groq","whisper-large-v3","Whisper Large v3",null,null,"unsupported","unsupported","unsupported","unsupported","fast","experimental","Groq Free plan, re-checked 9 December 2026: 20 RPM, 2,000 RPD, 7,200 audio seconds per hour, 28,800 per day. Not wired to /v1/audio/transcriptions (Fish Audio and ElevenLabs serve it) and never probed."],
   // Novita AI. Excluded 9 December 2026: no $0 model remains and the only free credit is a one-time voucher.
   ["apinex","free/claude-opus-4.6","APInex Free Claude Opus 4.6",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
   ["apinex","free/claude-sonnet-4.6","APInex Free Claude Sonnet 4.6",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
@@ -124,7 +124,6 @@ export const ALIASES: Record<string, string[]> = {
     "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
     "mistral/ministral-8b-2512",
     "mistral/ministral-14b-2512",
-    "groq/openai/gpt-oss-20b",
     "nvidia/nvidia/nemotron-3.5-bolt-e4b",
   ],
   "fr-code": [
@@ -150,7 +149,6 @@ export const ALIASES: Record<string, string[]> = {
     "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "openrouter/cohere/north-mini-code:free",
     "matilda/matilda",
-    "groq/openai/gpt-oss-120b",
   ],
   // Vision is restricted to bindings whose image request was explicitly verified.
   "fr-vision": [

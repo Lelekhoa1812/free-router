@@ -4,7 +4,8 @@ loadEnvConfig(process.cwd());
 
 // Test via TokenHarbor
 const tokenKey = process.env.TOKENHARBOR_API_KEY_1;
-const tokenUrl = 'https://api.tokenharbor.com/v1/chat/completions';
+// Same base URL as src/lib/env.ts and the gateway smoke (tokenharbor-gateway-smoke.mjs).
+const tokenUrl = 'https://tokenharbor.ai/v1/chat/completions';
 
 async function testTokenModel(model) {
   console.log(`\n=== TESTING: ${model} via TokenHarbor ===`);
@@ -22,7 +23,13 @@ async function testTokenModel(model) {
         max_tokens: 50,
       })
     });
-    const data = await response.json();
+    const raw = await response.text();
+    if (!response.ok) {
+      console.log(`Text: FAILED (${response.status}) ${raw.slice(0, 300).replace(/\s+/g, ' ')}`);
+      return;
+    }
+    let data;
+    try { data = JSON.parse(raw); } catch { console.log(`Text: FAILED (${response.status}) non-JSON body: ${raw.slice(0, 160).replace(/\s+/g, ' ')}`); return; }
     const content = data.choices?.[0]?.message?.content || '';
     console.log(`Text: ${content.includes('FR_TEXT_TEST_OK') ? 'PASSED' : 'FAILED'} (${response.status})`);
     console.log(`  Response: ${content.slice(0, 100)}`);
@@ -32,6 +39,7 @@ async function testTokenModel(model) {
 }
 
 async function main() {
+  if (!tokenKey) { console.log('Set TOKENHARBOR_API_KEY_1 in .env first.'); return; }
   await testTokenModel('deepseek-v4.1-flash:free');
 }
 

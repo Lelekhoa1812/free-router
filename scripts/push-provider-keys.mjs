@@ -38,7 +38,7 @@ function fieldsFromEnv(fieldPrefixes, count) {
   const bySlot = new Map();
   if (!fieldPrefixes || !existsSync(envPath)) return bySlot;
   for (const line of readFileSync(envPath, 'utf8').split('\n')) {
-    const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    const match = line.match(/^([A-Za-z0-9_]+)=(.*)$/);
     if (!match) continue;
     for (const [field, prefix] of Object.entries(fieldPrefixes)) {
       if (!match[1].startsWith(prefix)) continue;
@@ -55,7 +55,7 @@ function keysFromEnv({ envPrefix, count }) {
   if (!existsSync(envPath)) throw new Error('.env is missing.');
   const values = new Map();
   for (const line of readFileSync(envPath, 'utf8').split('\n')) {
-    const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    const match = line.match(/^([A-Za-z0-9_]+)=(.*)$/);
     if (!match || !match[1].startsWith(envPrefix)) continue;
     const value = match[2].trim().replace(/^['"]|['"]$/g, '');
     if (value) values.set(Number(match[1].slice(envPrefix.length)), value);

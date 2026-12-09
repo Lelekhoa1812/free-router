@@ -104,7 +104,15 @@ describe("keyless translation dispatch", () => {
     if (!result.ok) expect(result.response.status).toBe(429);
     mocks.reserveQuota.mockResolvedValueOnce({ allowed: false, retryAfterMs: 30_000 });
     result = await run(["Hello"]);
-    if (!result.ok) expect(result.response.headers.get("retry-after")).toBe("30");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.headers.get("retry-after")).toBe("30");
+      expect((await result.response.json()).error.code).toBe("rate_limit_exceeded");
+    }
+    mocks.reserveQuota.mockResolvedValueOnce({ allowed: false, reason: "token_day", retryAfterMs: 7_200_000 });
+    result = await run(["Hello"]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect((await result.response.json()).error.code).toBe("provider_quota_exhausted");
     mocks.checkAdmission.mockRejectedValueOnce(new Error("redis down"));
     result = await run(["Hello"]);
     if (!result.ok) expect(result.response.status).toBe(503);

@@ -1,5 +1,7 @@
 # Handoff: Strict free-only providers, keyless Extract, Sightengine Moderation
 
+> **Superseded in part (later on 2026-12-09).** `main` has moved past `efaf485`: MyMemory translation and Exa search were added, ZenMux, Novita AI and Azure OpenAI were excluded, and [model-key.md](model-key.md) now lists every key to configure. Production was rolled back to `61ce43a`. A scheduled run redeploys `origin/main` at 20:20 AEDT on 2026-12-10, because a manual deploy hit Vercel's daily limit again. Sightengine and Exa still wait on keys. The rest of this file is the earlier state.
+
 _Written: 2026-12-09 (AEDT). Focus for next session: finish the two open gates. (1) Get production redeployed so the retired routes stop serving. (2) Verify Sightengine live, then flip moderation to available._
 
 **Start here:** `main` is at `efaf485` and matches `origin/main`. Production is still running the older `a4f1e02` build, which still exposes the retired routes. The redeploy failed on Vercel's daily deploy quota (retry about 24 hours after the 2026-12-09 ~20:03 AEDT attempt). Read section 5, step 1 first. Do not claim the work is shipped until a fresh deployment is verified with the probes in section 5.

@@ -131,7 +131,13 @@ async function translateOne(input: { requestId: string; index: number; text: str
     let quota: Awaited<ReturnType<typeof reserveQuota>>;
     try { quota = await reserveQuota({ profile: keylessProfile(), slot: 0, estimate: characters, attemptId: lease }); }
     catch { return { ok: false, preflight: true, response: jsonError(503, "Translation routing state is temporarily unavailable.", "dependency_unavailable", requestId, null, 30) }; }
-    if (!quota.allowed) return { ok: false, preflight: true, response: jsonError(429, "The gateway's daily translation quota is used up.", "rate_limit_exceeded", requestId, null, Math.ceil((quota.retryAfterMs ?? 60_000) / 1_000)) };
+    if (!quota.allowed) {
+      const retryAfter = Math.ceil((quota.retryAfterMs ?? 60_000) / 1_000);
+      // The local 5,000-character day mirrors MyMemory's own, so a spent day reads the same whichever side trips first.
+      return quota.reason === "token_day"
+        ? { ok: false, preflight: true, response: jsonError(429, "Today's MyMemory translation allowance is used up.", "provider_quota_exhausted", requestId, null, retryAfter) }
+        : { ok: false, preflight: true, response: jsonError(429, "The gateway's translation rate limit is reached. Retry shortly.", "rate_limit_exceeded", requestId, null, retryAfter) };
+    }
     reservation = quota.reservation;
 
     const remainingMs = input.deadlineAt - Date.now();

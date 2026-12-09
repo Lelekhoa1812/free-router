@@ -171,15 +171,28 @@ export function mapExaResults(body: Record<string, any>, contents: SearchRequest
   };
 }
 
+/** A timeout or caller abort keeps its own name so routing can tell it apart; any other transport failure fails over. */
+function transportFailure(error: unknown): unknown {
+  if (error instanceof SearchProviderError) return error;
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return error;
+  return new SearchProviderError(503, "provider_unavailable", "Exa could not be reached.", { retryAfter: 30, benchSeconds: 30, failover: true });
+}
+
 export async function searchExa(input: { request: SearchRequest; apiKey: string; signal: AbortSignal }): Promise<SearchResponse> {
-  const response = await fetch(EXA_SEARCH_URL, {
-    method: "POST",
-    headers: { "x-api-key": input.apiKey, "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(exaSearchBody(input.request)),
-    cache: "no-store",
-    signal: input.signal,
-  });
-  const body = await readBoundedJson(response);
+  let response: Response;
+  let body: Awaited<ReturnType<typeof readBoundedJson>>;
+  try {
+    response = await fetch(EXA_SEARCH_URL, {
+      method: "POST",
+      headers: { "x-api-key": input.apiKey, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(exaSearchBody(input.request)),
+      cache: "no-store",
+      signal: input.signal,
+    });
+    body = await readBoundedJson(response);
+  } catch (error) {
+    throw transportFailure(error);
+  }
   if (!response.ok) throw classifyExaError(response.status, body, response.headers.get("retry-after"));
   if (!body) throw new SearchProviderError(502, "invalid_upstream_response", "Exa returned an unreadable response.", { failover: true, benchSeconds: 30 });
   return mapExaResults(body, input.request.contents);

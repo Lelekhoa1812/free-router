@@ -78,6 +78,15 @@ describe("Exa search call", () => {
     await expect(searchExa({ request: base, apiKey: "k", signal: AbortSignal.timeout(5_000) })).rejects.toMatchObject({ code: "invalid_upstream_response" });
   });
 
+  it("turns a network failure into a failover error, but leaves timeouts and aborts as they are", async () => {
+    const request: SearchRequest = { model: "exa/search", query: "q", numResults: 1, contents: "none" };
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("fetch failed"));
+    await expect(searchExa({ request, apiKey: "k", signal: AbortSignal.timeout(1_000) })).rejects.toMatchObject({ status: 503, code: "provider_unavailable", failover: true, benchSeconds: 30 });
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+    await expect(searchExa({ request, apiKey: "k", signal: AbortSignal.timeout(1_000) })).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
   it("caps page text when contents is text", () => {
     const value = mapExaResults({ results: [{ url: "https://a.example", text: "x".repeat(9_000) }] }, "text");
     expect(value.results[0].text).toHaveLength(4_000);
