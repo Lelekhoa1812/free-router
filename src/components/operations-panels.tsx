@@ -711,7 +711,7 @@ function SearchPlayground({ onDone }: { onDone: (id: string) => void }) {
       const response = await fetch("/api/admin/playground/search", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.error?.message || `Search request failed (${response.status})`);
-      setResult({ ...data, durationMs: Date.now() - started, provider: "exa" });
+      setResult({ ...data, durationMs: Date.now() - started, provider: model.split("/")[0] });
       setPhase("Search completed"); onDone(data?.request_id || "search-playground");
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
@@ -723,23 +723,23 @@ function SearchPlayground({ onDone }: { onDone: (id: string) => void }) {
   const summary = result ? JSON.stringify({ object: result.object, model: result.model, results: rows.length, usage: result.usage }, null, 2) : "";
   return <div className="playground-layout" aria-label="Search playground">
     <section className="play-composer" aria-label="Search request composer">
-      <PlaygroundHeader kicker="WEB SEARCH" title="Search the web for pages that answer a query" description="Exa returns up to ten ranked pages, with highlights or page text. Each search spends part of a slot's free monthly Exa balance." status="Non-streaming API" />
+      <PlaygroundHeader kicker="WEB SEARCH" title="Search the web for pages that answer a query" description="The chosen provider returns up to ten ranked pages, with highlights or page text. Each search spends part of a slot's free allowance." status="Non-streaming API" />
       <label className="play-control embedding-model-control">Search model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading search models…" : "Select a search model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
       {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
-      {!loading && !models.length && <div className="playground-empty-models"><Search size={18}/><b>No search models are enabled</b><span>Add an Exa API key on the Providers page. The model is enabled once a live search with that key has passed.</span></div>}
+      {!loading && !models.length && <div className="playground-empty-models"><Search size={18}/><b>No search models are enabled</b><span>Add an Exa, Tavily or Firecrawl API key on the Providers page. A model is enabled once a live search with that provider has passed.</span></div>}
       <label className="play-control prompt-control">Query <span className="optional-label">{query.length.toLocaleString()} of 2,000 characters</span><textarea className="field prompt-area embedding-input" value={query} maxLength={2000} onChange={(event) => setQuery(event.target.value)} disabled={busy} /></label>
       <div className="play-control-row">
         <label className="play-control">Results<input className="field" type="number" min={1} max={10} value={numResults} onChange={(event) => setNumResults(Number(event.target.value))} disabled={busy} /></label>
         <label className="play-control">Contents<select className="field" value={contents} onChange={(event) => setContents(event.target.value as "none" | "highlights" | "text")} disabled={busy}><option value="highlights">Highlights</option><option value="text">Page text</option><option value="none">Links only</option></select></label>
       </div>
       <label className="play-control">Only these domains <span className="optional-label">Optional, comma separated</span><input className="field" value={domains} placeholder="arxiv.org, acm.org" onChange={(event) => setDomains(event.target.value)} disabled={busy} /></label>
-      <div className="play-submit-row"><p><Search size={14} /> Exa's free Starter balance resets to $10 on the 1st of each month; one search costs about $0.007.<small>{modelsError ? "Model list may be stale" : `${models.length} search model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !query.trim()}><Search size={15} /> Search</button>}</div>
+      <div className="play-submit-row"><p><Search size={14} /> Each provider's free allowance is separate and resets monthly; a search spends part of the chosen slot's allowance.<small>{modelsError ? "Model list may be stale" : `${models.length} search model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !query.trim()}><Search size={15} /> Search</button>}</div>
       {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
       {error && <div className="play-error" role="alert">{error}</div>}
     </section>
     <ServiceInspector title="Search inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
-      {result && <div className="embedding-result-summary"><div><span>Results</span><b>{rows.length}</b></div><div><span>Exa estimate</span><b>{typeof result.usage?.cost_usd === "number" ? `$${result.usage.cost_usd.toFixed(4)}` : "—"}</b></div><div><span>Search time</span><b>{typeof result.usage?.search_time_ms === "number" ? `${result.usage.search_time_ms} ms` : "—"}</b></div></div>}
-      {result && !rows.length && <p className="muted">Exa found no pages for this query.</p>}
+      {result && <div className="embedding-result-summary"><div><span>Results</span><b>{rows.length}</b></div><div><span>Provider estimate</span><b>{typeof result.usage?.cost_usd === "number" ? `$${result.usage.cost_usd.toFixed(4)}` : "—"}</b></div><div><span>Search time</span><b>{typeof result.usage?.search_time_ms === "number" ? `${result.usage.search_time_ms} ms` : "—"}</b></div></div>}
+      {result && !rows.length && <p className="muted">No pages found for this query.</p>}
       {rows.length > 0 && <ol className="rerank-results search-results" aria-label="Search results">{rows.map((row) => <li key={`${row.index}-${row.url}`}><span className="rerank-rank">#{row.index + 1}</span><span className="search-result-body"><a href={row.url} target="_blank" rel="noopener noreferrer nofollow">{row.title || row.url}</a><small>{new URL(row.url).hostname}{row.published_date ? ` · ${row.published_date.slice(0, 10)}` : ""}{row.author ? ` · ${row.author}` : ""}</small>{row.highlights?.map((highlight, index) => <span key={index} className="search-highlight">{highlight}</span>)}{row.text ? <span className="search-highlight">{row.text.length > 600 ? `${row.text.slice(0, 600)}…` : row.text}</span> : null}</span></li>)}</ol>}
     </ServiceInspector>
   </div>;

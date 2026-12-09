@@ -2,10 +2,12 @@
  * Explicit search bindings. Exa needs an API key per Providers slot; its free balance resets
  * monthly. The model is ready once a live probe with a configured key has passed; it is hidden from discovery while no slot can serve it.
  */
+export type SearchProviderId = "exa";
+
 export interface SearchModelProfile {
   id: string;
   kind: "search";
-  provider: "exa";
+  provider: SearchProviderId;
   upstream: string;
   label: string;
   status: "ready" | "unavailable";

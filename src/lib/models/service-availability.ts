@@ -31,20 +31,24 @@ export function availablePublicTranslationModels() {
   return TRANSLATION_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
 }
 
-/** A search model is listed only while at least one Exa slot is not paused, rejected or out of monthly credit. */
+/** A search model is listed only while at least one slot of its provider is not paused, rejected or out of free allowance. */
 export async function availablePublicSearchModels() {
-  const credentials = await getProviderCredentials("exa");
-  if (!credentials.length) return [];
-  const rows = await (await getDb()).collection<any>("credential_health").find({ provider: "exa", fingerprint: { $in: credentials.map((credential) => credential.fingerprint) } }).toArray();
-  const health = new Map(rows.map((row) => [row.fingerprint, row]));
   const nowMs = Date.now();
-  // A slot benched for a spent monthly balance cannot serve until the 1st, so it does not keep the model listed.
-  const serving = credentials.some((credential) => {
-    const h = health.get(credential.fingerprint);
-    const spent = h?.lastErrorCode === "upstream_quota_exhausted" && h?.cooldownUntil && new Date(h.cooldownUntil).getTime() > nowMs;
-    return !h?.paused && h?.authStatus !== "invalid" && !spent;
-  });
-  if (!serving) return [];
   const now = Math.floor(nowMs / 1000);
-  return SEARCH_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
+  const models = SEARCH_MODELS.filter((model) => model.status === "ready");
+  const listed = [];
+  for (const provider of [...new Set(models.map((model) => model.provider))]) {
+    const credentials = await getProviderCredentials(provider);
+    if (!credentials.length) continue;
+    const rows = await (await getDb()).collection<any>("credential_health").find({ provider, fingerprint: { $in: credentials.map((credential) => credential.fingerprint) } }).toArray();
+    const health = new Map(rows.map((row) => [row.fingerprint, row]));
+    // A slot benched for a spent monthly allowance cannot serve until it resets, so it does not keep the model listed.
+    const serving = credentials.some((credential) => {
+      const h = health.get(credential.fingerprint);
+      const spent = h?.lastErrorCode === "upstream_quota_exhausted" && h?.cooldownUntil && new Date(h.cooldownUntil).getTime() > nowMs;
+      return !h?.paused && h?.authStatus !== "invalid" && !spent;
+    });
+    if (serving) listed.push(...models.filter((model) => model.provider === provider));
+  }
+  return listed.map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
 }

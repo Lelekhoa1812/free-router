@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { authenticateClient } from "@/lib/auth/client";
 import { jsonError, readJson } from "@/lib/http";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
-import { SEARCH_TOTAL_MS, dispatchExaSearch, searchPayload } from "@/lib/providers/search-routing";
+import { SEARCH_TOTAL_MS, dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
 import { validateSearchBody } from "@/lib/search-requests";
 
 export const runtime = "nodejs";
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   const model = SEARCH_MODEL_BY_ID.get(searchRequest.model);
   if (!model || model.status !== "ready") return jsonError(404, "Search model not found", "model_not_found", requestId, "model");
 
-  const result = await dispatchExaSearch({
+  const result = await dispatchSearch({
     requestId,
     clientId: auth.key._id.toString(),
     model,

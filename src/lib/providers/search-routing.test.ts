@@ -26,14 +26,14 @@ vi.mock("@/lib/db", () => ({
   }),
 }));
 
-import { dispatchExaSearch, searchPayload } from "@/lib/providers/search-routing";
+import { dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
 import { SearchProviderError, classifyExaError } from "@/lib/providers/exa-search";
 
 const model = { ...SEARCH_MODEL_BY_ID.get("exa/search")!, status: "ready" as const };
 const slot = (n: number) => ({ provider: "exa", slot: n, label: `s${n}`, fingerprint: `fp${n}`, secret: `key${n}`, fields: {} });
 const ok = { requestId: "r", results: [{ title: "T", url: "https://a.example/", publishedDate: null, author: null, favicon: null, highlights: ["h"] }], costUsd: 0.007, searchTimeMs: 500 };
-const run = (extra: { signal?: AbortSignal; deadlineAt?: number } = {}) => dispatchExaSearch({ requestId: "fr_s", clientId: "k1", model, request: { model: model.id, query: "q", numResults: 3, contents: "highlights" }, ...extra });
+const run = (extra: { signal?: AbortSignal; deadlineAt?: number } = {}) => dispatchSearch({ requestId: "fr_s", clientId: "k1", model, request: { model: model.id, query: "q", numResults: 3, contents: "highlights" }, ...extra });
 
 beforeEach(() => {
   vi.clearAllMocks();
