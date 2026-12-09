@@ -106,20 +106,30 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
       heartbeat=setInterval(()=>write(": freerouter keepalive\n\n"),10000);
       deadline=setTimeout(()=>aborter.abort(new Error("gateway_deadline")),275000);
       void (async()=>{
-        const failures:UpstreamVerdict[]=[];let dispatched=0;let semanticDelivered=false;let finalStatus="pending";
+        const failures:UpstreamVerdict[]=[];
+        let semanticDelivered=false;
+        let finalStatus="pending";
+        // Track attempts per model to allow rotation across models in an alias
+        const modelAttempts = new Map<string, number>();
+        const MAX_MODELS = 3;
+        const MAX_CREDENTIALS_PER_MODEL = 3;
+        let modelsTried = 0;
         try {
           await db.collection("requests").updateOne({requestId:rid},{$setOnInsert:{requestId:rid,keyId,requestedModel:input.model,status:"admitted",createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000),alias}}, {upsert:true});
-          for(const profile of candidates.slice(0,3)){
+          for(const profile of candidates.slice(0,MAX_MODELS)){
             if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
             const credentials=await getProviderCredentials(profile.provider);
             if(!credentials.length)continue;
             const ranked=await Promise.all(credentials.map(async c=>{const [h,b]=await Promise.all([db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:c.fingerprint}),db.collection<any>("model_bindings").findOne({provider:profile.provider,model:profile.upstream,fingerprint:c.fingerprint})]);return{c,rank:b?.status==="healthy"?0:h?.authStatus==="healthy"?1:2};}));
             const ordered=[0,1,2].flatMap(rank=>{const group=ranked.filter(x=>x.rank===rank).map(x=>x.c);if(!group.length)return[];const start=(Date.now()+profile.id.length+rank)%group.length;return [...group.slice(start),...group.slice(0,start)]});
+            let credentialsTriedForModel = 0;
             for(const credential of ordered){
-              if(dispatched>=3||aborter.signal.aborted)break;
+              const modelDispatched = modelAttempts.get(profile.id) ?? 0;
+              if(modelDispatched>=MAX_CREDENTIALS_PER_MODEL||aborter.signal.aborted)break;
               if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));break;}
               const lease=`${rid}:${profile.id}:${credential.slot}`;
               const scopes=["global",`client:${keyId}`,`provider:${profile.provider}:account:${credential.slot}`,`binding:${profile.id}:${credential.slot}`];
+              let attemptIndex = credentialsTriedForModel;
               try{
                 const health=await db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:credential.fingerprint});
                 if(health&&(health.paused===true||health.authStatus==="invalid"||(health.cooldownUntil&&new Date(health.cooldownUntil)>new Date())))continue;
@@ -131,8 +141,9 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 const quota=await reserveQuota({profile,slot:credential.slot,estimate:promptTokens+estimateOutputReserve(input,profile),attemptId:lease});
                 if(!quota.allowed){failures.push(quotaVerdict(quota.reason,quota.retryAfterMs));await releaseAdmission(scopes,lease);activeScopes=undefined;activeLease=undefined;continue;}
                 activeQuota=quota.reservation;attemptUsage=undefined;attemptContent="";attemptTools=undefined;attemptOutcome="failed";
-                dispatched++;
-                const attemptIndex=dispatched-1;
+                credentialsTriedForModel++;
+                modelAttempts.set(profile.id, credentialsTriedForModel);
+                attemptIndex = credentialsTriedForModel - 1;
                 await db.collection<any>("requests").updateOne({requestId:rid},{$push:{attempts:{model:profile.id,provider:profile.provider,credentialSlot:credential.slot,status:"dispatched",startedAt:new Date()}},$set:{status:"connecting",model:profile.id,provider:profile.provider,credentialSlot:credential.slot}} as any);
                 const body=providerRequestBody(profile,input,alias);
                 const requestStartedAt=new Date();
@@ -222,7 +233,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 if(aborter.signal.aborted){failures.push(verdictFor(null,"aborted"));break;}
                 const reason=error instanceof Error?error.message:"upstream_error";failures.push(verdictFor(null,reason));
                 if(semanticDelivered){failFrame("Upstream stream failed",reason==="upstream_protocol_error"?reason:"upstream_stream_error");finalStatus="failed";break;}
-                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"retrying",[`attempts.${dispatched-1}.status`]:"failed",[`attempts.${dispatched-1}.failure`]:reason}}).catch(()=>undefined);
+                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"retrying",[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:reason}}).catch(()=>undefined);
               }finally{
                 if(activeReader){await activeReader.cancel().catch(()=>undefined);activeReader=undefined;}
                 if(activeQuota){const usage=attemptUsage||attemptContent||attemptTools?.length?resolveUsage(attemptUsage,promptTokens,attemptContent,attemptTools):undefined;await settleQuota(activeQuota,{outcome:attemptOutcome,usage}).catch(()=>undefined);activeQuota=undefined;}
@@ -230,18 +241,20 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
               }
               if(!alias)break;
             }
-            if(!alias||dispatched>=3||semanticDelivered)break;
+            modelsTried++;
+            if(!alias||semanticDelivered||modelsTried>=MAX_MODELS)break;
           }
           if(finalStatus!=="completed"&&finalStatus!=="failed"){
             const quota=quotaFailure(failures);
-            const summary=quota?{status:429,message:"Gateway quota is exhausted",code:"quota_exhausted"}:summarizeFailures(failures,dispatched);
+            const totalDispatched = Array.from(modelAttempts.values()).reduce((a,b)=>a+b,0);
+            const summary=quota?{status:429,message:"Gateway quota is exhausted",code:"quota_exhausted"}:summarizeFailures(failures,totalDispatched);
             failFrame(quota?"Gateway quota is exhausted":summary.status===429?"Upstream quota is temporarily exhausted":"No eligible upstream produced a complete response",summary.code);
           }
-          await db.collection("requests").updateOne({requestId:rid},{$set:{status:finalStatus,completedAt:new Date(),failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:dispatched}}).catch(()=>undefined);
+          await db.collection("requests").updateOne({requestId:rid},{$set:{status:finalStatus,completedAt:new Date(),failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:Array.from(modelAttempts.values()).reduce((a,b)=>a+b,0)}}).catch(()=>undefined);
         }catch(error){
           const reason=error instanceof Error?error.message:"gateway_stream_error";
           if(!aborter.signal.aborted)failFrame("Gateway could not complete the request",reason==="gateway_deadline"?"gateway_timeout":"gateway_stream_error");
-          await db.collection("requests").updateOne({requestId:rid},{$set:{status:"failed",completedAt:new Date(),failureStatuses:[reason],dispatchedAttempts:dispatched}}).catch(()=>undefined);
+          await db.collection("requests").updateOne({requestId:rid},{$set:{status:"failed",completedAt:new Date(),failureStatuses:[reason],dispatchedAttempts:Array.from(modelAttempts.values()).reduce((a,b)=>a+b,0)}}).catch(()=>undefined);
         }finally{close();}
       })();
     },
@@ -267,18 +280,25 @@ export async function POST(request: Request) {
     try { buildProviderChatBody(profile, input); }
     catch (error) { if (error instanceof ProviderRequestError) return jsonError(error.status, error.message, error.code, rid); }
   }
-  const failures: UpstreamVerdict[] = [];let dispatched=0;
+  const failures: UpstreamVerdict[] = [];
   const db = await getDb();
   const promptTokens=estimatePromptTokens(input.messages,input.tools);
   if(input.stream===true)return streamChatResponse({request,rid,input,keyId:String(auth.key._id),candidates,alias,db,promptTokens});
-  for (const profile of candidates.slice(0, 3)) {
+  // Track attempts per model to allow rotation across models in an alias
+  const modelAttempts = new Map<string, number>();
+  const MAX_MODELS = 3;
+  const MAX_CREDENTIALS_PER_MODEL = 3;
+  let modelsTried = 0;
+  for (const profile of candidates.slice(0, MAX_MODELS)) {
     if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
     const credentials = await getProviderCredentials(profile.provider);
     if (!credentials.length) continue;
     const ranked=await Promise.all(credentials.map(async c=>{const [h,b]=await Promise.all([db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:c.fingerprint}),db.collection<any>("model_bindings").findOne({provider:profile.provider,model:profile.upstream,fingerprint:c.fingerprint})]);return{c,rank:b?.status==="healthy"?0:h?.authStatus==="healthy"?1:2,b}}));
     const ordered=[0,1,2].flatMap(rank=>{const group=ranked.filter(x=>x.rank===rank).map(x=>x.c);if(!group.length)return[];const start=(Date.now()+profile.id.length+rank)%group.length;return [...group.slice(start),...group.slice(0,start)]});
+    let credentialsTriedForModel = 0;
     for (const credential of ordered) {
-      if(dispatched>=3)break;
+      const modelDispatched = modelAttempts.get(profile.id) ?? 0;
+      if(modelDispatched>=MAX_CREDENTIALS_PER_MODEL)break;
       if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));break;}
       const lease = `${rid}:${profile.id}:${credential.slot}`;
       const scopes=[`global`, `client:${auth.key._id}`, `provider:${profile.provider}:account:${credential.slot}`, `binding:${profile.id}:${credential.slot}`];
@@ -297,7 +317,8 @@ export async function POST(request: Request) {
         if (!quota.allowed) { failures.push(quotaVerdict(quota.reason,quota.retryAfterMs)); continue; }
         quotaReservation = quota.reservation;
         const body = providerRequestBody(profile,input,alias);
-        dispatched++;
+        credentialsTriedForModel++;
+        modelAttempts.set(profile.id, credentialsTriedForModel);
         const requestStartedAt=new Date();
         const upstream = await upstreamChat(profile, credential, body, request.signal);
         if (!upstream.ok || !upstream.body) {
@@ -335,11 +356,13 @@ export async function POST(request: Request) {
         if (quotaReservation) { const usage=attemptUsage||attemptContent||attemptTools?.length?resolveUsage(attemptUsage,promptTokens,attemptContent,attemptTools):undefined; await settleQuota(quotaReservation,{outcome:attemptOutcome,usage}).catch(()=>undefined); quotaReservation=undefined; }
       }
     }
-    if (!alias||dispatched>=3) break;
+    modelsTried++;
+    if (!alias||modelsTried>=MAX_MODELS) break;
   }
-  void db.collection("requests").insertOne({requestId:rid,keyId:String(auth.key._id),requestedModel:input.model,status:"failed",failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:dispatched,createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000)}).catch(()=>undefined);
+  void db.collection("requests").insertOne({requestId:rid,keyId:String(auth.key._id),requestedModel:input.model,status:"failed",failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:Array.from(modelAttempts.values()).reduce((a,b)=>a+b,0),createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000)}).catch(()=>undefined);
   const quota=quotaFailure(failures);
   if(quota)return jsonError(429,"Gateway quota is exhausted","quota_exhausted",rid,null,Math.ceil((quota.retryAfterMs??60000)/1000));
-  const summary=summarizeFailures(failures,dispatched);
+  const totalDispatched = Array.from(modelAttempts.values()).reduce((a,b)=>a+b,0);
+  const summary=summarizeFailures(failures,totalDispatched);
   return jsonError(summary.status,summary.message,summary.code,rid);
 }
