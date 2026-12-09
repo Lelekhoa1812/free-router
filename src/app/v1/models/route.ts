@@ -3,16 +3,23 @@ import { authenticateClient } from "@/lib/auth/client";
 import { env } from "@/lib/env";
 import { availablePublicEmbeddingModels } from "@/lib/models/embedding-availability";
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
+import { IMAGE_MODELS } from "@/lib/models/image-catalog";
 import { availablePublicDocumentModels, availablePublicRerankModels } from "@/lib/models/retrieval-availability";
 const noStore = { "cache-control": "no-store" };
 
 export async function GET(request: Request) {
   const type = new URL(request.url).searchParams.get("type");
-  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : ["chat", "responses", "embeddings"];
+  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : ["chat", "responses", "embeddings"];
   const auth = await authenticateClient(request, scope);
   if ("error" in auth) {
     const status = auth.error === "invalid_api_key" ? 401 : 403;
     return Response.json({ error: { message: status === 401 ? "Invalid API key" : "API key cannot access this request", type: status === 401 ? "authentication_error" : "invalid_request_error", code: auth.error || "insufficient_scope" } }, { status, headers: noStore });
+  }
+
+  if (type === "image") {
+    const now = Math.floor(Date.now() / 1000);
+    const data = IMAGE_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
+    return Response.json({ object: "list", data: data.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
   }
 
   if (type === "decision") {

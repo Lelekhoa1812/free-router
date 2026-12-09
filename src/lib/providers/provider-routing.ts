@@ -77,11 +77,11 @@ export function classifyAudioFailure(status: number, retryAfter?: string): Audio
 
 export interface ProviderModelRef {
   id: string;
-  provider: "fish" | "chandra" | "elevenlabs" | "openrouter";
+  provider: "fish" | "chandra" | "elevenlabs" | "openrouter" | "cloudflare";
   upstream: string;
 }
 
-export type ProviderRequestProtocol = "audio.speech" | "audio.transcriptions" | "documents.ocr" | "decisions.openrouter";
+export type ProviderRequestProtocol = "audio.speech" | "audio.transcriptions" | "documents.ocr" | "decisions.openrouter" | "images.generations";
 
 export interface ProviderDispatchSuccess<T> {
   ok: true;

@@ -11,6 +11,9 @@ const FIELD_SPECS: Record<string, CredentialFieldSpec[]> = {
     { name: "pipeline", label: "Pipeline ID", placeholder: "pl_…", hint: "The saved Datalab pipeline this slot runs. It starts with pl_.", pattern: /^pl_[A-Za-z0-9]{6,40}$/ },
     { name: "version", label: "Pipeline version", placeholder: "1", hint: "The published version number of that pipeline, as a whole number.", pattern: /^\d{1,6}$/ },
   ],
+  cloudflare: [
+    { name: "accountId", label: "Account ID", placeholder: "32-character hex ID", hint: "The Cloudflare account that owns the Workers AI quota. It is 32 hexadecimal characters.", pattern: /^[a-f0-9]{32}$/i },
+  ],
 };
 
 export function credentialFieldSpecs(provider: string): CredentialFieldSpec[] {

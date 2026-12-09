@@ -138,6 +138,16 @@ Jev routing is an internal option for `fr-auto` and never replaces the model ans
 
 See [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions), [TypeSafe System One](https://docs.typesafe.ai/api/system-one), and [TypeSafe model discovery](https://docs.typesafe.ai/api/list-models).
 
+## Image generation
+
+`POST /v1/images/generations` renders one image on one named Cloudflare Workers AI model. Models: `cloudflare/flux-1-schnell`, `cloudflare/flux-2-klein-9b` and `cloudflare/flux-2-dev`. There is no image alias or automatic routing. A key needs the `images` scope, which is new in this change, so existing keys must be granted it before they can call the route.
+
+Request fields: `model` (required), `prompt` (required, at most 2048 characters), `n` (must be 1 when sent), `response_format` (must be `b64_json` when sent), `steps` (FLUX.1 Schnell only, 1 to 8) and `size` (FLUX.2 only, `WIDTHxHEIGHT`, each side from 256 to 1920 in steps of 16). Any other field returns `400 unsupported_parameter`. `size` on FLUX.1 Schnell and `steps` on FLUX.2 also return `400`, because each model takes its own parameters.
+
+The response follows the OpenAI images shape with one image: `{"created": <unix seconds>, "data": [{"b64_json": "<base64 JPEG>"}]}`. FreeRouter does not host images, so `url` output is not offered. Responses carry `x-freerouter-resolved-model` and `x-freerouter-account-slot`. Requests rotate across healthy Cloudflare slots with the shared failover rules, and each slot needs an API token and account ID set on the Providers page. Discovery is `GET /v1/models?type=image`.
+
+Live checks on 9 December 2026 (one slot, 4 live tests): FLUX.1 Schnell returned a 1024x1024 JPEG in about 4 s, FLUX.2 Klein 9B returned JPEGs at 512x512 and 256x256 (1920x1080 rendered as 1920x1072, because sides are rounded to multiples of 16), and FLUX.2 Dev returned a 512x512 JPEG in about 7 s. Invalid input returned `400` and an unknown model path `400 not_found`. Cloudflare does not publish a text-to-video model in its catalogue, so no video route exists.
+
 ## Provider profiles and known behavior
 
 Provider model catalog claims and observed generation capabilities are separate. The seed inventory and probe notes live in `src/lib/models/catalog.ts`. Unknown and experimental capabilities are excluded from automatic routing. At present the registry is a dated, checked-in snapshot; authenticated daily catalog discovery, complete probe workflows, capability retest management, and mutation-safe activation need further implementation.

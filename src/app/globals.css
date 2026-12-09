@@ -207,3 +207,5 @@ tr:last-child td { border-bottom: none; }
 .provider-filter-option small{color:var(--muted)}
 .provider-filter-actions{display:inline-flex;align-items:center;gap:10px;margin-left:auto;font-size:12px}
 .provider-filter-count{color:var(--muted)}
+.image-result{display:grid;gap:10px;justify-items:start}
+.image-result img{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}

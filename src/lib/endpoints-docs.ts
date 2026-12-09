@@ -4,7 +4,7 @@ export type EndpointDoc = {
   title: string;
   description: string;
   auth: "client" | "admin";
-  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "chat/responses";
+  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "chat/responses";
 };
 
 export const ENDPOINT_DOCS = {
@@ -35,6 +35,10 @@ export const ENDPOINT_DOCS = {
   ] satisfies EndpointDoc[],
   ocr: [
     { method: "POST", path: "/v1/documents/ocr", title: "Read a document", description: "Reads one PDF of up to 30 pages, or one PNG or JPEG page, with a named OCR model and returns Markdown for each page. Pages that could not be read are listed with a reason.", auth: "client", scope: "documents" },
+  ] satisfies EndpointDoc[],
+  images: [
+    { method: "GET", path: "/v1/models?type=image", title: "Discover image models", description: "Lists the Cloudflare Workers AI image models this key may use: FLUX.1 Schnell, FLUX.2 Klein 9B and FLUX.2 Dev.", auth: "client", scope: "images" },
+    { method: "POST", path: "/v1/images/generations", title: "Generate an image", description: "Renders one image on one named Workers AI model and returns it as base64 JPEG in data[0].b64_json. Send steps for FLUX.1 Schnell, or size for the FLUX.2 models.", auth: "client", scope: "images" },
   ] satisfies EndpointDoc[],
   audio: [
     { method: "POST", path: "/v1/audio/speech", title: "Text to speech", description: "Streams Fish Audio speech for one named speech model as MP3, WAV, Opus, or PCM. Audio starts playing as it is generated.", auth: "client", scope: "audio" },

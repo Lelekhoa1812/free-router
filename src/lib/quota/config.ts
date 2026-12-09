@@ -61,6 +61,7 @@ const PROVIDER_IDS = [
   "chandra",
   "elevenlabs",
   "apinex",
+  "cloudflare",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -181,6 +182,12 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
     // Fish Audio bills speech and transcription to account credit (HTTP 402 at zero balance) and publishes no RPM/TPM window for these routes.
     limits: {},
   },
+  cloudflare: {
+    scope: "model",
+    timeZone: "UTC",
+    // Workers AI meters free neurons per account per day, and returns quota errors that the dispatcher benches for an hour. No RPM window is published for these models.
+    limits: {},
+  },
 };
 
 const limitSchema = z
@@ -219,7 +226,7 @@ const configSchema = z
   .strict();
 
 /** Audio-only providers bill to account credit and are not metered by the chat quota ledger. */
-export const QUOTA_EXEMPT_PROVIDERS: readonly string[] = ["fish", "chandra", "elevenlabs"];
+export const QUOTA_EXEMPT_PROVIDERS: readonly string[] = ["fish", "chandra", "elevenlabs", "cloudflare"];
 
 function defaultGroups(): QuotaGroup[] {
   return PROVIDER_IDS.filter((provider) => !QUOTA_EXEMPT_PROVIDERS.includes(provider)).map((provider) => ({

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, HardDrive, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, HardDrive, Image as ImageIcon, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
+import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
@@ -129,7 +130,7 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "ocr";
+type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
@@ -141,10 +142,11 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-rerank" aria-selected={mode === "rerank"} aria-controls="play-panel" className={mode === "rerank" ? "active" : ""} onClick={() => setMode("rerank")}><ArrowDownUp size={14} /> Rerank <span>Retrieval</span></button>
       <button type="button" role="tab" id="play-tab-documents" aria-selected={mode === "documents"} aria-controls="play-panel" className={mode === "documents" ? "active" : ""} onClick={() => setMode("documents")}><FileText size={14} /> Documents <span>Parse</span></button>
       <button type="button" role="tab" id="play-tab-audio" aria-selected={mode === "audio"} aria-controls="play-panel" className={mode === "audio" ? "active" : ""} onClick={() => setMode("audio")}><AudioLines size={14} /> Audio <span>Speech</span></button>
+      <button type="button" role="tab" id="play-tab-images" aria-selected={mode === "images"} aria-controls="play-panel" className={mode === "images" ? "active" : ""} onClick={() => setMode("images")}><ImageIcon size={14} /> Images <span>FLUX</span></button>
       <button type="button" role="tab" id="play-tab-ocr" aria-selected={mode === "ocr"} aria-controls="play-panel" className={mode === "ocr" ? "active" : ""} onClick={() => setMode("ocr")}><FileText size={14} /> OCR <span>Pages</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -702,6 +704,70 @@ function TranscriptionPlayground({ onDone }: { onDone: (id: string) => void }) {
     <ServiceInspector title="Transcription inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
       {result && <div className="embedding-result-summary"><div><span>Duration</span><b>{typeof result.duration === "number" ? `${result.duration.toFixed(1)} s` : "—"}</b></div><div><span>Language</span><b>{result.language || "—"}</b></div><div><span>Characters</span><b>{typeof result.text === "string" ? result.text.length : "—"}</b></div></div>}
       {result?.text && <div className="audio-transcript"><b>Transcript</b><p>{result.text}</p></div>}
+    </ServiceInspector>
+  </div>;
+}
+
+function ImagePlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/images/models");
+  const [model, setModel] = useState("");
+  const [prompt, setPrompt] = useState("A red bicycle on a white studio background, product photo");
+  const [size, setSize] = useState<string>("512x512");
+  const [steps, setSteps] = useState("4");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to generate");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [result, setResult] = useState<ServiceRun | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+  const takesSteps = String(models.find((item) => item.id === model)?.input ?? "") === "json";
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model || !prompt.trim()) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Generating the image through the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload: Record<string, unknown> = takesSteps ? { model, prompt, steps: Number(steps) } : { model, prompt, size };
+      const response = await fetch("/api/admin/playground/images", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Image request failed (HTTP ${response.status})`);
+      const encoded = data?.data?.[0]?.b64_json;
+      if (typeof encoded !== "string" || !encoded) throw new Error("The image response contained no image.");
+      setImageUrl(`data:image/jpeg;base64,${encoded}`);
+      const requestId = response.headers.get("x-request-id") || "";
+      setResult({ requestId, model: response.headers.get("x-freerouter-resolved-model") || model, provider: "cloudflare", durationMs: Date.now() - started, bytes: Math.floor(encoded.length * 3 / 4), contentType: "image/jpeg", accountSlot: response.headers.get("x-freerouter-account-slot") || "—" });
+      setPhase("Image completed"); onDone(requestId || "image-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Image request failed."); setPhase("Image failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const summary = result ? JSON.stringify({ model: result.model, content_type: result.contentType, bytes: result.bytes, account_slot: result.accountSlot }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Image playground">
+    <section className="play-composer" aria-label="Image request composer">
+      <PlaygroundHeader kicker="IMAGE GENERATION" title="Generate with a named image model" description="Each request names one Cloudflare Workers AI model. The image appears in the inspector when Cloudflare returns it." status="Single image" />
+      <label className="play-control embedding-model-control">Image model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading image models…" : "Select an image model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><ImageIcon size={18}/><b>No image models are enabled</b><span>Add a Cloudflare token and account ID on the Providers page to enable image generation.</span></div>}
+      <div className="play-controls embedding-options">
+        {takesSteps
+          ? <label className="play-control">Steps <span className="optional-label">1 to 8</span><input className="field" type="number" min={1} max={8} step={1} value={steps} onChange={(event) => setSteps(event.target.value)} disabled={busy} /></label>
+          : <label className="play-control">Size <span className="optional-label">Multiples of 16</span><select className="field" value={size} onChange={(event) => setSize(event.target.value)} disabled={busy}>{IMAGE_SIZE_PRESETS.map((preset) => <option key={preset} value={preset}>{preset}</option>)}</select></label>}
+      </div>
+      <label className="play-control prompt-control">Prompt<textarea className="field prompt-area" value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={2048} disabled={busy} /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends {prompt.length} of 2,048 characters. Credentials rotate across healthy Cloudflare slots.<small>{modelsError ? "Model list may be stale" : `${models.length} image model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !prompt.trim()}><ImageIcon size={15} /> Generate image</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Image inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.requestId} output={summary}>
+      {imageUrl && <div className="image-result"><img src={imageUrl} alt={`Generated by ${result?.model ?? model} from the prompt above`} /><a className="text-button" href={imageUrl} download="image.jpg"><Download size={13}/> Download JPEG</a></div>}
     </ServiceInspector>
   </div>;
 }

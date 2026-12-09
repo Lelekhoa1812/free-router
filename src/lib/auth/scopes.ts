@@ -1,4 +1,4 @@
-export const API_SCOPES = ["chat", "responses", "decisions", "embeddings", "rerank", "documents", "audio"] as const;
+export const API_SCOPES = ["chat", "responses", "decisions", "embeddings", "rerank", "documents", "audio", "images"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** Returns a de-duplicated scope list, or undefined when the input is empty or names an unknown scope. */

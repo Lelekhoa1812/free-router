@@ -135,6 +135,7 @@ export async function probeProviderCredential(provider: ProviderId, secret: stri
   if (!config) throw new Error("invalid_provider");
   if (provider === "chandra") return probeChandraPipeline(config.baseUrl, secret, fields);
   if (provider === "elevenlabs") return probeElevenLabsSubscription(config.baseUrl, secret);
+  if (provider === "cloudflare") return probeCloudflareModels(config.baseUrl, secret, fields);
   const url = provider === "openrouter" ? "https://openrouter.ai/api/v1/key" : provider === "google" ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : provider === "fish" ? `${config.baseUrl}/apikey/self` : `${config.baseUrl}/models`;
   const headers: Record<string, string> = provider === "google" ? { "x-goog-api-key": secret } : { authorization: `Bearer ${secret}` };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), cache: "no-store" });
@@ -150,6 +151,17 @@ async function probeChandraPipeline(baseUrl: string, secret: string, fields: Rec
   const latest = typeof body.active_version === "number" ? body.active_version : undefined;
   if (latest !== undefined && Number(fields.version) > latest) return { status: response.status, ok: false, problem: `Version ${fields.version} is not published. The latest published version of this pipeline is ${latest}.` };
   return { status: response.status, ok: true };
+}
+
+/** Listing one Workers AI model is free, and proves the token can use Workers AI on this account. */
+async function probeCloudflareModels(baseUrl: string, secret: string, fields: Record<string, string>): Promise<{ status: number; ok: boolean; problem?: string }> {
+  const response = await fetch(`${baseUrl}/accounts/${encodeURIComponent(fields.accountId ?? "")}/ai/models/search?per_page=1`, { headers: { authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(12000), cache: "no-store" });
+  if (response.ok) return { status: response.status, ok: true };
+  const body = await response.text().catch(() => "");
+  if (body.includes("\"code\":9109")) {
+    return { status: response.status, ok: false, problem: "Cloudflare refuses this token from this network. Remove the token's client IP filter, or allow 0.0.0.0/0 and ::/0." };
+  }
+  return { status: response.status, ok: false };
 }
 
 /** ElevenLabs' subscription endpoint is free, and proves the key is valid on this account. */
