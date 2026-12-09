@@ -41,9 +41,9 @@ Slot counts are as of 9 December 2026.
 
 | Provider (`PUSH_PROVIDER`) | Variables per slot `n` = 1..9 | Where to get it | Filled | Unlocks |
 | --- | --- | --- | --- | --- |
-| Exa (`exa`) | `EXA_API_KEY_n` | dashboard.exa.ai, API keys | 0 of 9 | `exa/search` on `POST /v1/search` |
+| Exa (`exa`) | `EXA_API_KEY_n` | dashboard.exa.ai, API keys | 6 of 9, live-tested 10 Dec; save to the Providers page after the redeploy | `exa/search` on `POST /v1/search` |
 | Sightengine (`sightengine`) | `SIGHTENGINE_API_USER_n` and `SIGHTENGINE_API_KEY_n` (the api_secret) | dashboard.sightengine.com, API keys page | 0 of 9 | `sightengine/text-rules` on `POST /v1/moderations` |
-| Groq (`groq`) | `GROQ_API_KEY_n` | console.groq.com/keys | 0 of 9 | `groq/openai/gpt-oss-120b` and `groq/openai/gpt-oss-20b` (experimental until probed) |
+| Groq (`groq`) | `GROQ_API_KEY_n` | console.groq.com/keys | 6 of 9, live-tested and saved on the Providers page 10 Dec | `groq/openai/gpt-oss-120b` and `groq/openai/gpt-oss-20b` (`ready`) |
 | TokenHarbor (`tokenharbor`) | `TOKENHARBOR_API_KEY_n` (`thk_live_…`) | tokenharbor.ai dashboard | 0 of 9 | `tokenharbor/deepseek-v4.1-flash:free` (experimental until probed) |
 | OrcaRouter (`orcarouter`) | `ORCAROUTER_API_KEY_n` (`sk-orca-…`) | orcarouter.ai/console | 1 of 9 | `orcarouter/deepseek/deepseek-v4.1-flash-free` (experimental until probed) |
 | Google AI Studio (`google`) | `GEMINI_API_KEY_n` | aistudio.google.com/apikey, one key per Google Cloud project | 6 of 9 | Gemini chat, vision and embeddings |
@@ -88,12 +88,13 @@ Each suite skips itself until its flag and the first slot are set. Run each comm
 
 | Provider | Command | What it costs |
 | --- | --- | --- |
-| Exa | `FREEROUTER_LIVE_EXA=1 node --env-file=.env ./node_modules/.bin/vitest run src/lib/providers/exa-search.live.test.ts` | about $0.014 of slot 1's monthly $10 |
-| Sightengine | `FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env ./node_modules/.bin/vitest run src/lib/providers/sightengine-moderation.live.test.ts` | a few of the 2,000 monthly operations |
-| MyMemory | `FREEROUTER_LIVE_MYMEMORY=1 node --env-file=.env ./node_modules/.bin/vitest run src/lib/providers/mymemory-translate.live.test.ts` | under 1,100 of the 5,000 daily characters |
+| Exa | `FREEROUTER_LIVE_EXA=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/exa-search.live.test.ts` | about $0.014 of slot 1's monthly $10 |
+| Sightengine | `FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/sightengine-moderation.live.test.ts` | a few of the 2,000 monthly operations |
+| MyMemory | `FREEROUTER_LIVE_MYMEMORY=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/mymemory-translate.live.test.ts` | under 1,100 of the 5,000 daily characters |
 | TokenHarbor | `pnpm smoke:tokenharbor` (or `node scripts/test-tokenharbor.mjs`) | free route |
 | OrcaRouter | `node scripts/test-orcrouter.mjs`, after linking GitHub | free route, counts toward 50 a day |
-| Groq | `node --env-file=.env scripts/groq-probe.mjs` (text, tools and strict JSON on both models) | six of the 1,000 free requests a day |
+| Groq (through the gateway code) | `FREEROUTER_LIVE_GROQ=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/groq-chat.live.test.ts` | two of each slot's 1,000 free requests a day |
+| Groq (direct provider) | `node --env-file=.env scripts/groq-probe.mjs` (text, tools and strict JSON on both models) | six of the 1,000 free requests a day |
 | Gemini, NVIDIA and OpenRouter | `pnpm smoke:models` | free routes |
 
 After a provider's live test passes, its model can move from `unavailable` or `experimental` to `ready` in the catalog, with the dated evidence in the row's reason. Exa's `exa/search` and Sightengine's `sightengine/text-rules` wait on exactly that step.

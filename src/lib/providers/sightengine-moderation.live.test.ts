@@ -3,7 +3,7 @@ import { SIGHTENGINE_CATEGORIES, checkSightengineText, probeSightengineCredentia
 
 /**
  * Calls the real Sightengine text API with the first .env slot. Run with
- * FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env ./node_modules/.bin/vitest run <this file>.
+ * FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env node_modules/vitest/vitest.mjs run <this file>.
  * Each moderation call spends one operation of the free plan's 2,000 a month.
  */
 const USER = process.env.SIGHTENGINE_API_USER_1;

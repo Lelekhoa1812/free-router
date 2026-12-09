@@ -37,7 +37,7 @@ Each item has a check in `src/lib/providers/sightengine-moderation.live.test.ts`
 
 1. Create a free Sightengine account. Put `SIGHTENGINE_API_USER_1` and `SIGHTENGINE_API_KEY_1` in `.env`. Never paste the values into chat, commits or this file; check only the names: `grep -oE '^SIGHTENGINE[A-Z_0-9]*=' .env`.
 2. Run the live suite (about 2 of the 2,000 monthly operations; the credential checks are free):
-   `FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env ./node_modules/.bin/vitest run src/lib/providers/sightengine-moderation.live.test.ts`
+   `FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/sightengine-moderation.live.test.ts`
    Every test must pass, and the summary must show no skipped tests.
 3. Resolve anything item 2 or 4 above turned up, then set `status: "ready"` in `src/lib/models/moderation-catalog.ts` with the dated live result as evidence, and update `src/app/v1/moderations/availability.test.ts` to expect `ready` and a `401` for an unauthorised call.
 4. Enter each slot on the Providers page (API user and secret), or run `PUSH_PROVIDER=sightengine node scripts/push-provider-keys.mjs`. Each slot must show Healthy.

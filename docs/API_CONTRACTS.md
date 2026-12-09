@@ -237,7 +237,7 @@ Other errors: `429 rate_limit_exceeded` when the key's or gateway's admission wi
 
 Exa's Starter plan gives each account $10 of credit a month, reset on the 1st, with no payment method; an `auto` search of up to 10 results costs about $0.007 and highlights and text cost nothing extra on `/search`, so one account covers about 1,400 searches a month. Quota defaults are 60 requests a minute and 45 a day, shared across slots unless `QUOTA_CONFIG_JSON` defines per-slot groups. A key is checked on the Providers page with `GET https://api.exa.ai/websets/v0/teams/me`, which has no listed price and proves the key is valid but not that its balance is above zero.
 
-Discovery is `GET /v1/models?type=search`. The model stays `unavailable` (and the route returns `404 model_not_found` to an authenticated caller) until a live search with a configured key passes. Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
+Discovery is `GET /v1/models?type=search`. The model became `ready` after the 10 December 2026 live probes with six Exa slots; it is hidden from discovery, and the route returns `404 model_not_found` to an authenticated caller, whenever no Exa slot can serve it (none saved, or all paused, invalid or benched for spent credit). Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
 
 ## Retired routes
 

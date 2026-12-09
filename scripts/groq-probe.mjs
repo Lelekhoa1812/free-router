@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Probes Groq's free gpt-oss models directly with slot 1 (GROQ_API_KEY_1): plain text, a forced tool call
-// and strict JSON Schema output. The key is never printed. Each run spends six of the 1,000 free requests a day.
+// Probes Groq's free gpt-oss models directly: one text call on every configured slot (GROQ_API_KEY_1..9), then
+// text, a forced tool call and strict JSON Schema output on slot 1. Keys are never printed.
 // Usage: node --env-file=.env scripts/groq-probe.mjs
-const key = process.env.GROQ_API_KEY_1;
+let key;
 const url = 'https://api.groq.com/openai/v1/chat/completions';
 const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
 
@@ -43,16 +43,32 @@ const checks = {
   },
 };
 
-if (!key) {
-  console.log('Set GROQ_API_KEY_1 in .env first.');
+// Slot sweep: one tiny text call per configured slot proves each key works. Keys are never printed.
+const slots = [];
+for (let slot = 1; slot <= 9; slot += 1) {
+  const value = process.env[`GROQ_API_KEY_${slot}`];
+  if (value) slots.push({ slot, value });
+}
+if (!slots.length) {
+  console.log('Set GROQ_API_KEY_1 (and more slots) in .env first.');
   process.exit(1);
 }
 let failed = 0;
+for (const { slot, value } of slots) {
+  key = value;
+  const r = await call(models[1], { messages: [{ role: 'user', content: 'Reply with exactly: FR_GROQ_OK' }] });
+  const ok = r.ok && String(r.message.content ?? '').includes('FR_GROQ_OK');
+  if (!ok) failed += 1;
+  console.log(`slot ${slot}: ${ok ? 'passed' : `failed ${r.detail ?? JSON.stringify(r.message.content).slice(0, 80)}`}`);
+}
+
+// Capability checks run on slot 1 only (six requests of its 1,000 a day).
+key = slots[0].value;
 for (const model of models) {
   for (const [name, check] of Object.entries(checks)) {
     const result = await check(model);
     if (!result.startsWith('passed')) failed += 1;
-    console.log(`groq/${model} ${name}: ${result}`);
+    console.log(`slot ${slots[0].slot} groq/${model} ${name}: ${result}`);
   }
 }
 process.exit(failed ? 1 : 0);

@@ -1,6 +1,6 @@
 /**
  * Explicit search bindings. Exa needs an API key per Providers slot; its free balance resets
- * monthly. The model stays unavailable until a live probe with a configured key passes.
+ * monthly. The model is ready once a live probe with a configured key has passed; it is hidden from discovery while no slot can serve it.
  */
 export interface SearchModelProfile {
   id: string;
@@ -19,8 +19,8 @@ export const SEARCH_MODELS: SearchModelProfile[] = [
     provider: "exa",
     upstream: "auto",
     label: "Exa web search",
-    status: "unavailable",
-    evidence: "Pending a live probe with a configured Exa key.",
+    status: "ready",
+    evidence: "Live probe 10 December 2026 with six Exa slots: the credential probe and one `auto` search with highlights passed on every slot, a domain filter and contents none were honoured, and an invalid key mapped to an invalid credential (FREEROUTER_LIVE_EXA suite, 14/14).",
   },
 ];
 
