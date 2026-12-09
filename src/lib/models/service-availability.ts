@@ -2,6 +2,8 @@ import { getDb } from "@/lib/db";
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { EXTRACT_MODELS } from "@/lib/models/extract-catalog";
 import { MODERATION_MODELS } from "@/lib/models/moderation-catalog";
+import { SEARCH_MODELS } from "@/lib/models/search-catalog";
+import { TRANSLATION_MODELS } from "@/lib/models/translation-catalog";
 
 /** A moderation model is listed only while at least one Sightengine slot has an API user and is not paused or rejected. */
 export async function availablePublicModerationModels() {
@@ -21,4 +23,21 @@ export async function availablePublicModerationModels() {
 export function availablePublicExtractModels() {
   const now = Math.floor(Date.now() / 1000);
   return EXTRACT_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
+}
+
+/** MyMemory is keyless, so a ready translation model is listed without any Providers slot. */
+export function availablePublicTranslationModels() {
+  const now = Math.floor(Date.now() / 1000);
+  return TRANSLATION_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
+}
+
+/** A search model is listed only while at least one Exa slot is not paused or rejected. */
+export async function availablePublicSearchModels() {
+  const credentials = await getProviderCredentials("exa");
+  if (!credentials.length) return [];
+  const rows = await (await getDb()).collection<any>("credential_health").find({ provider: "exa", fingerprint: { $in: credentials.map((credential) => credential.fingerprint) } }).toArray();
+  const health = new Map(rows.map((row) => [row.fingerprint, row]));
+  if (!credentials.some((credential) => !health.get(credential.fingerprint)?.paused && health.get(credential.fingerprint)?.authStatus !== "invalid")) return [];
+  const now = Math.floor(Date.now() / 1000);
+  return SEARCH_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
 }

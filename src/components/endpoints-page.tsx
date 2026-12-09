@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Activity, ArrowUpRight, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, FileText, Globe, Image as ImageIcon, KeyRound, Layers3, MessageSquareText, Mic, ShieldCheck, Sparkles, Waypoints } from "lucide-react";
+import { Activity, ArrowUpRight, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, FileText, Globe, Image as ImageIcon, KeyRound, Languages, Layers3, MessageSquareText, Mic, Search, ShieldCheck, Sparkles, Waypoints } from "lucide-react";
 import { DOCUMENTED_EMBEDDING_POLICY, ENDPOINT_DOCS, type EndpointDoc } from "@/lib/endpoints-docs";
 import { EMBEDDING_MODELS } from "@/lib/models/embedding-catalog";
 import { DOCUMENT_MODELS, RERANK_MODELS } from "@/lib/models/retrieval-catalog";
@@ -10,8 +10,10 @@ import { OCR_MODELS } from "@/lib/models/ocr-catalog";
 import { IMAGE_MODELS } from "@/lib/models/image-catalog";
 import { MODERATION_MODELS } from "@/lib/models/moderation-catalog";
 import { EXTRACT_MODELS } from "@/lib/models/extract-catalog";
+import { TRANSLATION_MODELS } from "@/lib/models/translation-catalog";
+import { SEARCH_MODELS } from "@/lib/models/search-catalog";
 
-type Section = "llm" | "decisions" | "embeddings" | "retrieval" | "audio" | "images" | "ocr" | "moderation" | "extract";
+type Section = "llm" | "decisions" | "embeddings" | "retrieval" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
 type Language = "curl" | "typescript" | "python";
 
 export function EndpointsPage() {
@@ -312,6 +314,42 @@ response = requests.post(
 page = response.json()
 print(page["title"], page["content"][:200])`,
       },
+      translation: {
+        curl: `curl ${url}/translations -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"mymemory/translate","input":"Good morning","source":"en","target":"fr"}'`,
+        typescript: `const response = await fetch("${url}/translations", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
+  body: JSON.stringify({ model: "mymemory/translate", input: ["Good morning", "Thank you"], source: "en", target: "fr" }),
+});
+const { data } = await response.json();
+console.log(data.map((item) => item.text));`,
+        python: `import requests
+
+response = requests.post(
+    "${url}/translations",
+    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={"model": "mymemory/translate", "input": "Good morning", "source": "en", "target": "fr"},
+)
+print(response.json()["data"][0]["text"])`,
+      },
+      search: {
+        curl: `curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"exa/search","query":"retrieval-augmented generation evaluation","num_results":5}'`,
+        typescript: `const response = await fetch("${url}/search", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
+  body: JSON.stringify({ model: "exa/search", query: "retrieval-augmented generation evaluation", num_results: 5, contents: "highlights" }),
+});
+const { data } = await response.json();
+console.log(data.map((item) => item.url));`,
+        python: `import requests
+
+response = requests.post(
+    "${url}/search",
+    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={"model": "exa/search", "query": "retrieval-augmented generation evaluation", "num_results": 5},
+)
+print([item["url"] for item in response.json()["data"]])`,
+      },
     };
   }, [baseUrl]);
 
@@ -325,6 +363,8 @@ print(page["title"], page["content"][:200])`,
     { id: "ocr" as Section, label: "Document OCR", eyebrow: "DOCUMENT MODELS", title: "Read scanned documents with a named model", detail: "OCR reads one PDF of up to 30 pages, or one PNG or JPEG page, and returns Markdown for each page. Pages that could not be read are reported with their page numbers.", icon: FileText },
     { id: "moderation" as Section, label: "Text moderation", eyebrow: "RULE-BASED MODERATION", title: "Check text with a named moderation model", detail: "Sightengine's rule model checks text for profanity, personal data, links, drugs, weapons, violence, self-harm, extremism, spam and more. Each match names its category and position.", icon: ShieldCheck },
     { id: "extract" as Section, label: "Web extract", eyebrow: "KEYLESS READER", title: "Read a public page as Markdown", detail: "Jina Reader fetches a public URL and returns its main content. It needs no key, so the route is free and shares Reader's per-minute limit.", icon: Globe },
+    { id: "translation" as Section, label: "Translation", eyebrow: "KEYLESS TRANSLATION", title: "Translate text with a named model", detail: "MyMemory translates short texts between two named languages. It needs no key, so the route is free and every caller shares the gateway's daily character quota.", icon: Languages },
+    { id: "search" as Section, label: "Web search", eyebrow: "WEB SEARCH", title: "Search the web with a named model", detail: "Exa returns ranked web pages for a query, with highlights or page text. Each search spends part of a slot's free monthly Exa balance.", icon: Search },
   ];
 
   const current = sections.find((item) => item.id === section)!;
@@ -370,14 +410,18 @@ print(page["title"], page["content"][:200])`,
         {section === "moderation" && <div className="endpoint-note endpoint-note-violet"><ShieldCheck size={15}/><span><b>Explicit model selection:</b> there is no moderation alias. Sightengine API users and secrets are configured on the Providers page, one pair per slot. Each 1,000 characters of text is one Sightengine operation, and the free plan allows 2,000 operations a month and 500 a day, for non-commercial use.</span></div>}
         {section === "moderation" && !MODERATION_MODELS.some((model) => model.status === "ready") && <div className="endpoint-note endpoint-note-amber"><ShieldCheck size={15}/><span><b>Not enabled yet:</b> <code>sightengine/text-rules</code> returns 404 model_not_found until its live probe passes. The examples below show the request it will accept.</span></div>}
         {section === "extract" && <div className="endpoint-note endpoint-note-green"><Globe size={15}/><span><b>No key needed:</b> Reader is called without a key because keys bill tokens. Reader allows 20 requests a minute across the gateway, so a busy moment returns 429 with Retry-After.</span></div>}
+        {section === "translation" && <div className="endpoint-note endpoint-note-green"><Languages size={15}/><span><b>No key needed:</b> MyMemory is called without a key. Anonymous use allows 5,000 characters a day for the whole gateway (50,000 when the operator sets a contact email), so a used-up day returns 429 <code>provider_quota_exhausted</code> with Retry-After.</span></div>}
+        {section === "translation" && !TRANSLATION_MODELS.some((model) => model.status === "ready") && <div className="endpoint-note endpoint-note-amber"><Languages size={15}/><span><b>Not enabled yet:</b> <code>mymemory/translate</code> returns 404 model_not_found until its live probe passes. The examples below show the request it will accept.</span></div>}
+        {section === "search" && <div className="endpoint-note endpoint-note-violet"><Search size={15}/><span><b>Explicit model selection:</b> there is no search alias. Exa API keys are configured on the Providers page, one per slot. Exa's free Starter plan gives each account $10 a month, reset on the 1st, and one search costs about $0.007.</span></div>}
+        {section === "search" && !SEARCH_MODELS.some((model) => model.status === "ready") && <div className="endpoint-note endpoint-note-amber"><Search size={15}/><span><b>Not enabled yet:</b> <code>exa/search</code> returns 404 model_not_found until a live probe with a configured Exa key passes. The examples below show the request it will accept.</span></div>}
         {section === "audio" && <div className="endpoint-note endpoint-note-blue"><AudioLines size={15}/><span><b>Explicit model selection:</b> there is no audio alias or automatic routing. Fish Audio and ElevenLabs keys are configured on the Providers page. <code>fish/s3-pro-free</code> speech needs no account credit. ElevenLabs speech draws on the plan's monthly characters and transcription on its credits. WAV output is available from Fish only.</span></div>}
         {section === "embeddings" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> {DOCUMENTED_EMBEDDING_POLICY.autoRouted ? "This endpoint supports automatic routing." : "there is no embedding alias or automatic model routing."} Request one concrete embedding model ID from <code>{DOCUMENTED_EMBEDDING_POLICY.discoveryPath}</code>. Chat aliases such as <code>fr-auto</code> are not embedding models.</span></div>}
 
-        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : section === "images" ? "Image generation" : section === "ocr" ? "Document OCR" : section === "moderation" ? "Text moderation" : section === "extract" ? "Web extract" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
+        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : section === "images" ? "Image generation" : section === "ocr" ? "Document OCR" : section === "moderation" ? "Text moderation" : section === "extract" ? "Web extract" : section === "translation" ? "Translation" : section === "search" ? "Web search" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
         <div className="endpoint-directory">{ENDPOINT_DOCS[section].map((endpoint) => <EndpointRow key={`${endpoint.method} ${endpoint.path}`} endpoint={endpoint} onCopy={copy} copied={copied}/>)}</div>
 
         <section className="endpoint-example panel">
-          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : section === "images" ? "Generate an image" : section === "ocr" ? "Read a document" : section === "moderation" ? "Check a text" : section === "extract" ? "Read a page" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
+          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : section === "images" ? "Generate an image" : section === "ocr" ? "Read a document" : section === "moderation" ? "Check a text" : section === "extract" ? "Read a page" : section === "translation" ? "Translate a text" : section === "search" ? "Search the web" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
           <div className="endpoint-code-wrap"><pre><code>{examples[section][language]}</code></pre><button className="endpoint-code-copy" onClick={() => void copy(examples[section][language], "Example copied")} aria-label="Copy example">{copied === "Example copied" ? <Check size={14}/> : <Clipboard size={14}/>}<span>{copied === "Example copied" ? "Copied" : "Copy"}</span></button></div>
         </section>
 
@@ -411,6 +455,14 @@ print(page["title"], page["content"][:200])`,
             <ContractCard icon={<Globe size={15}/>} title="Public pages only" body="Send one absolute http or https URL without credentials, on a standard web port. Localhost, private, link-local and reserved addresses are refused before any call. Reader fetches the page, so this check is defence in depth." />
             <ContractCard icon={<FileText size={15}/>} title="Markdown output" body="The response carries the final URL after redirects, the page title and description, and the main content as Markdown, plus Reader's warning when the page came from a cached snapshot. A page that answers 400 or above returns 422 target_http_error. Content longer than one million characters is cut and marked truncated." />
             <ContractCard icon={<Activity size={15}/>} title="Shared free limit" body="Reader allows 20 requests a minute without a key, shared across the gateway. A 429 from Reader returns with Retry-After. FreeRouter does not cache pages." />
+          </> : section === "translation" ? <>
+            <ContractCard icon={<Languages size={15}/>} title="Named languages" body="source and target take two-letter ISO 639-1 codes such as en or ja, or a region such as pt-BR, and must differ. Automatic detection is not supported. An unsupported language returns 400 invalid_language." />
+            <ContractCard icon={<Code2 size={15}/>} title="Inputs & output" body="Send one string or up to eight strings, each at most 500 characters (counted as Unicode code points). Each result carries the translated text and MyMemory's match score from 0 to 1. usage.characters counts the characters sent." />
+            <ContractCard icon={<Activity size={15}/>} title="Shared daily quota" body="All callers share the gateway's MyMemory quota. When MyMemory reports it used up, FreeRouter stops calling it and returns 429 provider_quota_exhausted with Retry-After until it resets." />
+          </> : section === "search" ? <>
+            <ContractCard icon={<Search size={15}/>} title="Query & filters" body="Send a query of up to 2,000 characters and up to 10 results. include_domains or exclude_domains (not both) take up to 20 bare domains; start_published_date and end_published_date take ISO 8601 dates." />
+            <ContractCard icon={<FileText size={15}/>} title="Results" body="Each result carries its title, URL, published date and author where Exa knows them. contents chooses highlights (the default), page text of up to 4,000 characters, or none for links only. usage.cost_usd is Exa's own estimate, not an invoice." />
+            <ContractCard icon={<Activity size={15}/>} title="Key rotation & balance" body="Requests rotate across healthy Exa slots. A slot whose free monthly balance is used up is skipped until the 1st of next month (UTC); a rejected key is marked invalid. A query Exa refuses is returned at once without failover." />
           </> : section === "decisions" ? <>
             <ContractCard icon={<Waypoints size={15}/>} title="Two wire contracts" body="Use /v1/decisions for OpenAI's ordered question format, or /v1/systemone for TypeSafe's native state and named questions. The same FreeRouter key works for both." />
             <ContractCard icon={<Activity size={15}/>} title="Jev credits & streaming" body="Calls consume the existing TypeSafe account credits. FreeRouter does not top up. Jev has no streaming contract; stream:true is rejected." />
@@ -430,6 +482,8 @@ print(page["title"], page["content"][:200])`,
 
         {section === "moderation" && <section className="endpoint-embedding-inventory" aria-label="Moderation models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Moderation models</h3><p>Exact IDs only. The model is listed while a Sightengine slot with an API user is healthy.</p></div><span>{MODERATION_MODELS.filter((model) => model.status === "ready").length} models</span></div>{!MODERATION_MODELS.some((model) => model.status === "ready") && <p className="muted">No moderation model is enabled yet. <code>sightengine/text-rules</code> is listed here once its live probe passes.</p>}<div className="endpoint-embedding-grid">{MODERATION_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className="endpoint-provider-tag provider-sightengine">sightengine</span></div><code>{model.id}</code><p>Twelve rule categories · one operation per 1,000 characters</p></article>)}</div></section>}
         {section === "extract" && <section className="endpoint-embedding-inventory" aria-label="Extract models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Extract models</h3><p>Exact IDs only. Reader needs no key, so no Providers slot is required.</p></div><span>{EXTRACT_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{EXTRACT_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className="endpoint-provider-tag provider-jina">jina</span></div><code>{model.id}</code><p>Public http and https pages · content up to 1,000,000 characters</p></article>)}</div></section>}
+        {section === "translation" && <section className="endpoint-embedding-inventory" aria-label="Translation models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Translation models</h3><p>Exact IDs only. MyMemory needs no key, so no Providers slot is required.</p></div><span>{TRANSLATION_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{TRANSLATION_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className="endpoint-provider-tag provider-mymemory">mymemory</span></div><code>{model.id}</code><p>Up to 8 texts of 500 characters · keyless daily quota</p></article>)}</div></section>}
+        {section === "search" && <section className="endpoint-embedding-inventory" aria-label="Search models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Search models</h3><p>Exact IDs only. The model is listed while an Exa slot is healthy.</p></div><span>{SEARCH_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{SEARCH_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className="endpoint-provider-tag provider-exa">exa</span></div><code>{model.id}</code><p>Up to 10 results · highlights or page text</p></article>)}</div></section>}
         <section className="endpoint-errors panel"><div><span className="endpoints-eyebrow">COMMON BEHAVIOR</span><h3>Authentication, limits & errors</h3></div><div className="endpoint-error-content"><div><b>Bearer authentication</b><p>All public API routes require <code>Authorization: Bearer sk-fr-…</code>. Dashboard login cookies do not authorize API calls. Responses are <code>Cache-Control: no-store</code>.</p></div><div><b>Request limits</b><p>JSON request bodies are limited to 4 MiB. Output allowance defaults to 8,192 tokens and is bounded by the selected model profile. Quota limits return HTTP 429 with <code>Retry-After</code>.</p></div><div><b>Stable error envelope</b><p>Errors include an OpenAI-style <code>error</code> object with a stable code and request ID. Expect 400 invalid input, 401 invalid key, 403 scope/model denial, 404 unknown model/resource, 429 quota, 502 invalid upstream output, or 503 unavailable service.</p></div></div></section>
         <footer className="endpoint-footer"><span>FreeRouter API · v1</span><span>Use <code>GET /v1/models</code> to discover the models allowed for your key.</span><a href="https://github.com/Lelekhoa1812/free-router/blob/main/docs/API_CONTRACTS.md" target="_blank" rel="noreferrer">Full API contract <ExternalLink size={12}/></a>{section === "embeddings" && <a href="https://github.com/Lelekhoa1812/free-router/blob/main/docs/EMBEDDINGS.md" target="_blank" rel="noreferrer">Provider probe report <ExternalLink size={12}/></a>}</footer>
       </main>

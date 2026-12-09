@@ -6,12 +6,13 @@ FreeRouter is a self-hosted, OpenAI-compatible gateway for Google AI Studio, NVI
 
 This repository contains a runnable Next.js 16 gateway (Node.js 24, Fluid Compute) with:
 
-- **Provider integrations**: Google AI Studio, NVIDIA NIM, OpenRouter, Mistral AI, Matilda (Maincode), ZenMux, OrcaRouter, TokenHarbor
+- **Provider integrations**: Google AI Studio, NVIDIA NIM, OpenRouter, Mistral AI, Matilda (Maincode), ZenMux, OrcaRouter, TokenHarbor, Groq, Novita AI, Hyperbolic, Inference.net, Azure OpenAI, APInex, Fish Audio, ElevenLabs, Chandra OCR (Datalab), Cloudflare Workers AI, Sightengine, Exa, and the keyless Jina Reader and MyMemory routes. Providers are kept only when their free tier recurs without a paid plan, card, prepaid credit or one-time trial; see [implementation status](docs/IMPLEMENTATION_STATUS.md) for each verdict
 - **Model registry**: `src/lib/models/catalog.ts` with capability states (passed/failed/unknown/unsupported), readiness statuses (ready/experimental/unavailable/restricted), and dated probe evidence
 - **Chat Completions**: `/v1/chat/completions` with SSE streaming and JSON responses, tool calls, strict JSON Schema validation, vision, reasoning effort, and alias routing (`fr-fast`, `fr-code`, `fr-quality`, `fr-vision`, `fr-auto`)
 - **Responses API**: `/v1/responses` with stored state (encrypted, 24-hour expiry), streaming, retrieval, deletion, and input-item listing
 - **Embeddings**: `/v1/embeddings` with explicit model IDs, dimensions, retrieval modes (`query`/`passage`), float/base64 output, and dedicated `embeddings` scope
 - **Jev / Decisions**: `/v1/systemone` (native), `/v1/decisions` (OpenAI Decisions adapter), `/v1/models?type=decision` discovery
+- **Services with named models**: speech and transcription (`/v1/audio/*`), rerank (`/v1/rerank`), document parsing and OCR (`/v1/documents/parse`, `/v1/documents/ocr`), image generation (`/v1/images/generations`), keyless web extract (`/v1/extract`), translation (`/v1/translations`), web search (`/v1/search`) and rule-based text moderation (`/v1/moderations`). Each has its own key scope and `GET /v1/models?type=…` discovery
 - **Quota ledger**: Local Upstash Redis admission with per-minute and provider-local-day request/token windows, observe/enforce modes, admin dashboard
 - **Admin dashboard**: Provider credential management (encrypted in MongoDB), API key management with scopes/expiry/revocation, user management, quota monitoring, playground
 - **Authentication**: SMTP-delivered shared six-digit password, signed 30-day cookies, failed-login throttling, bootstrap from `SMTP_USER`
@@ -73,6 +74,15 @@ The gateway exposes:
 - `POST /v1/responses` — stored response retrieval/deletion, input-item listing, streaming
 - `GET /v1/models?type=decision` and `POST /v1/decisions` — OpenAI Decisions adapter
 - `POST /v1/systemone` and `GET /v1/systemone/models` — TypeSafe native System One
+- `POST /v1/audio/speech`, `POST /v1/audio/transcriptions` — Fish Audio and ElevenLabs (`audio` scope)
+- `POST /v1/rerank`, `POST /v1/documents/parse` — NVIDIA retrieval models (`rerank`, `documents` scopes); `POST /v1/documents/ocr` — Chandra OCR (`documents`)
+- `POST /v1/images/generations` — Cloudflare Workers AI FLUX models (`images` scope)
+- `POST /v1/extract` — keyless Jina Reader, public URL to Markdown (`extract` scope)
+- `POST /v1/translations` — MyMemory translation (`translation` scope)
+- `POST /v1/search` — Exa web search (`search` scope)
+- `POST /v1/moderations` — Sightengine rule-based text moderation (`moderation` scope; gated until its live probe passes, see [docs/SIGHTENGINE.md](docs/SIGHTENGINE.md))
+
+Request and response contracts for every route are in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 
 ### Model aliases
 

@@ -122,3 +122,19 @@ export function buildExtractPlaygroundBody(model: string, url: string) {
   if (!url.trim()) throw new Error("Enter the public page URL to read.");
   return { model, url: url.trim() };
 }
+
+export function buildTranslationPlaygroundBody(model: string, text: string, source: string, target: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete translation model; aliases are not supported.");
+  if (!text.trim()) throw new Error("Enter the text to translate.");
+  if ([...text].length > 500) throw new Error("Text must be at most 500 characters.");
+  if (!source.trim() || !target.trim()) throw new Error("Choose a source and a target language.");
+  return { model, input: text, source: source.trim(), target: target.trim() };
+}
+
+export function buildSearchPlaygroundBody(model: string, query: string, numResults: number, contents: "none" | "highlights" | "text", includeDomains: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete search model; aliases are not supported.");
+  if (!query.trim()) throw new Error("Enter a search query.");
+  if (!Number.isInteger(numResults) || numResults < 1 || numResults > 10) throw new Error("Results must be a whole number from 1 to 10.");
+  const domains = includeDomains.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
+  return { model, query: query.trim(), num_results: numResults, contents, ...(domains.length ? { include_domains: domains } : {}) };
+}

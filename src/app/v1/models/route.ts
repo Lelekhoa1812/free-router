@@ -5,12 +5,12 @@ import { availablePublicEmbeddingModels } from "@/lib/models/embedding-availabil
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
 import { IMAGE_MODELS } from "@/lib/models/image-catalog";
 import { availablePublicDocumentModels, availablePublicRerankModels } from "@/lib/models/retrieval-availability";
-import { availablePublicExtractModels, availablePublicModerationModels } from "@/lib/models/service-availability";
+import { availablePublicExtractModels, availablePublicModerationModels, availablePublicSearchModels, availablePublicTranslationModels } from "@/lib/models/service-availability";
 const noStore = { "cache-control": "no-store" };
 
 export async function GET(request: Request) {
   const type = new URL(request.url).searchParams.get("type");
-  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : type === "moderation" ? "moderation" : type === "extract" ? "extract" : ["chat", "responses", "embeddings"];
+  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : type === "moderation" ? "moderation" : type === "extract" ? "extract" : type === "translation" ? "translation" : type === "search" ? "search" : ["chat", "responses", "embeddings"];
   const auth = await authenticateClient(request, scope);
   if ("error" in auth) {
     const status = auth.error === "invalid_api_key" ? 401 : 403;
@@ -23,9 +23,12 @@ export async function GET(request: Request) {
     return Response.json({ object: "list", data: data.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
   }
 
-  if (type === "moderation" || type === "extract") {
+  if (type === "moderation" || type === "extract" || type === "translation" || type === "search") {
     try {
-      const models = type === "moderation" ? await availablePublicModerationModels() : availablePublicExtractModels();
+      const models = type === "moderation" ? await availablePublicModerationModels()
+        : type === "extract" ? availablePublicExtractModels()
+        : type === "translation" ? availablePublicTranslationModels()
+        : await availablePublicSearchModels();
       return Response.json({ object: "list", data: models.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
     } catch {
       return Response.json({ error: { message: "Model availability is temporarily unavailable", type: "server_error", code: "model_registry_unavailable" } }, { status: 503, headers: noStore });

@@ -81,6 +81,17 @@ describe("public endpoint reference inventory", () => {
 
   it("documents no retired route family", () => {
     const paths = Object.values(ENDPOINT_DOCS).flat().map(({ path }) => path);
-    expect(paths.some((path) => /translations|search|video|moderations\/ensemble/.test(path))).toBe(false);
+    expect(paths.some((path) => /video|moderations\/ensemble/.test(path))).toBe(false);
+  });
+
+  it("documents the rebuilt translation and search routes with their own scopes and no aliases", () => {
+    expect(ENDPOINT_DOCS.translation.map(({ method, path, scope }) => `${method} ${path} ${scope}`)).toEqual([
+      "GET /v1/models?type=translation translation",
+      "POST /v1/translations translation",
+    ]);
+    expect(ENDPOINT_DOCS.search.map(({ method, path, scope }) => `${method} ${path} ${scope}`)).toEqual([
+      "GET /v1/models?type=search search",
+      "POST /v1/search search",
+    ]);
   });
 });

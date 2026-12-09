@@ -4,7 +4,7 @@ export type EndpointDoc = {
   title: string;
   description: string;
   auth: "client" | "admin";
-  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "extract" | "moderation" | "chat/responses";
+  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "extract" | "moderation" | "translation" | "search" | "chat/responses";
 };
 
 export const ENDPOINT_DOCS = {
@@ -51,6 +51,14 @@ export const ENDPOINT_DOCS = {
   extract: [
     { method: "GET", path: "/v1/models?type=extract", title: "Discover extract models", description: "Lists the keyless Jina Reader model. It needs no Providers slot, so it is listed for any key with the extract scope.", auth: "client", scope: "extract" },
     { method: "POST", path: "/v1/extract", title: "Read a public page", description: "Fetches one public http or https URL through Jina Reader and returns its main content as Markdown with the page title. Private and local addresses are refused.", auth: "client", scope: "extract" },
+  ] satisfies EndpointDoc[],
+  translation: [
+    { method: "GET", path: "/v1/models?type=translation", title: "Discover translation models", description: "Lists the keyless MyMemory translation model. It needs no Providers slot, so it is listed for any key with the translation scope.", auth: "client", scope: "translation" },
+    { method: "POST", path: "/v1/translations", title: "Translate text", description: "Translates one text or up to eight texts of at most 500 characters each from a source to a target language with MyMemory. The free quota is shared across the gateway and resets daily.", auth: "client", scope: "translation" },
+  ] satisfies EndpointDoc[],
+  search: [
+    { method: "GET", path: "/v1/models?type=search", title: "Discover search models", description: "Lists the Exa search model this key may use. It appears only while an Exa slot is healthy.", auth: "client", scope: "search" },
+    { method: "POST", path: "/v1/search", title: "Search the web", description: "Runs one web search with Exa and returns up to ten results with titles, URLs, dates and, on request, highlights or page text.", auth: "client", scope: "search" },
   ] satisfies EndpointDoc[],
 } as const;
 

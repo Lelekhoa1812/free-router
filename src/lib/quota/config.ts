@@ -64,6 +64,8 @@ const PROVIDER_IDS = [
   "cloudflare",
   "sightengine",
   "jina",
+  "mymemory",
+  "exa",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -204,6 +206,23 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
     timeZone: "UTC",
     // Keyless Reader calls share the gateway's IP-based limit of 20 requests a minute. Keys are never used because they bill tokens.
     limits: { rpm: 20 },
+  },
+  mymemory: {
+    scope: "model",
+    timeZone: "UTC",
+    // Anonymous MyMemory use is 5,000 characters a day per caller IP (50,000 with a contact email in `de`). Translation reserves and
+    // settles characters as tokens, so tpd is the anonymous daily cap; raise it to 50,000 when MYMEMORY_CONTACT_EMAIL is set.
+    // No request rate is published; 30 a minute keeps the gateway's shared IP polite.
+    limits: { rpm: 30, tpd: 5_000 },
+  },
+  exa: {
+    scope: "model",
+    timeZone: "UTC",
+    // Exa's Starter plan grants $10 a month that resets on the 1st; an `auto` search with at most 10 results costs about $0.007,
+    // so one account covers about 1,400 searches a month. The ledger has no monthly window, so rpd 45 spreads that over 31 days.
+    // Exa allows 10 searches a second per team; 60 a minute is a conservative gateway window. The default shares one window across
+    // the slots; add per-slot groups in QUOTA_CONFIG_JSON when every slot is a separate Exa account.
+    limits: { rpm: 60, rpd: 45 },
   },
 };
 

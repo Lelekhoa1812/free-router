@@ -192,7 +192,54 @@ Sightengine's free plan is marked "Included, with hard limits, non-commercial us
 
 Discovery is `GET /v1/models?type=moderation`. The model stays `unavailable` (and the route returns `404 model_not_found` to an authenticated caller) until a live probe passes. The opt-in test is `src/lib/providers/sightengine-moderation.live.test.ts` (`FREEROUTER_LIVE_SIGHTENGINE=1`); [docs/SIGHTENGINE.md](SIGHTENGINE.md) lists what it must confirm.
 
-Retired routes: `POST /v1/translations`, `POST /v1/search` and `POST /v1/video/generations` were removed. LibreTranslate's hosted API needs a key from a paid portal, Serper's 2,500 queries are a one-time trial, and Kling's API is sold as prepaid packages with no free API tier. Each route was removed in the same change that added the survivors.
+## Translation
+
+`POST /v1/translations` requires the `translation` scope. The body is `{ "input": "text" | ["text", …], "source": "en", "target": "fr", "model"?: "mymemory/translate" }`. `input` takes one to eight non-empty strings of at most 500 characters each, counted as Unicode code points (an emoji is one character). `source` and `target` take a two- or three-letter ISO 639 code, optionally with a region (`en`, `pt-BR`); case is normalised, and they must differ. Automatic detection is not supported. Unknown fields return `400 unsupported_parameter`. The key is checked before the model, so a wrong key returns `401` and an alias or unknown model returns `404 model_not_found` to an authenticated caller.
+
+The route calls MyMemory's `GET https://api.mymemory.translated.net/get` without a key, one call per text, in order. When the operator sets `MYMEMORY_CONTACT_EMAIL`, it is sent as `de`, which raises MyMemory's anonymous quota from 5,000 to 50,000 characters a day; the caller's IP is never forwarded, so every caller shares the gateway's quota. The response is `{ id, object: "list", model, source, target, data: [{ object: "translation", index, text, match }], usage: { characters } }`. `match` is MyMemory's score from 0 to 1 (1 is an exact translation-memory match; machine translation usually scores 0.85). MyMemory returns some characters as HTML entities, such as `&nbsp;`; FreeRouter decodes them unless the caller's own text contained that exact entity.
+
+MyMemory reports every error with HTTP 200, so FreeRouter reads `responseStatus` (the number 200 on success, a string such as `"403"` on error) and the message:
+
+| MyMemory answer | Caller sees |
+| --- | --- |
+| `INVALID SOURCE LANGUAGE` / `INVALID TARGET LANGUAGE` | `400 invalid_language` with `param` `source` or `target` |
+| `QUERY LENGTH LIMIT EXCEEDED` | `400 input_too_large` |
+| `MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS…` as the text, or `quotaFinished: true` | `429 provider_quota_exhausted`, Retry-After from MyMemory's `NEXT AVAILABLE IN` countdown (one hour when absent); FreeRouter stops calling MyMemory until then |
+| HTTP 429 | `429 rate_limit_exceeded` with the upstream Retry-After |
+| HTTP 5xx, unreadable or empty body | `503 provider_unavailable` or `502 invalid_upstream_response` |
+
+Other errors: `429 rate_limit_exceeded` when admission (30 calls a minute, two in flight, shared across the gateway) or the quota ledger refuses; `503 dependency_unavailable` when Redis or the ledger is unreachable; `504 gateway_timeout` past the 50-second deadline; `499 client_closed_request` when the caller disconnects, after which no further texts are sent. Texts translated before a failure still count against the quota. Quota defaults are 30 requests a minute and 5,000 characters a day (kept as tokens); raise `tpd` to 50,000 in `QUOTA_CONFIG_JSON` when `MYMEMORY_CONTACT_EMAIL` is set.
+
+MyMemory's terms allow automated API access, forbid sending more than one paragraph at once, reselling the service as it is, and working around the usage limits. Discovery is `GET /v1/models?type=translation`.
+
+Live evidence (9 December 2026, keyless, no `de`): `en`→`fr` returned "Bonjour le monde"; `en-GB`→`pt-BR` returned "Bom dia"; 500 ASCII characters, 220 Japanese characters (660 bytes) and 300 emoji (1,200 bytes) were accepted and 501 ASCII characters were refused, so the limit is 500 code points even though MyMemory's spec says "500 bytes"; `en`→`xx` returned `responseStatus "403"` with HTTP 200. The opt-in test is `src/lib/providers/mymemory-translate.live.test.ts` (`FREEROUTER_LIVE_MYMEMORY=1`). The quota-exhausted answer has not been observed live; its shape comes from third-party reports.
+
+## Web search
+
+`POST /v1/search` requires the `search` scope. The body is `{ "query": "…", "model"?: "exa/search", "num_results"?: 1–10, "include_domains"?: […], "exclude_domains"?: […], "start_published_date"?: "2026-01-31", "end_published_date"?: "…", "contents"?: "highlights" | "text" | "none" }`. `query` is at most 2,000 characters. `num_results` defaults to 5. `include_domains` and `exclude_domains` take up to 20 bare domains each (a leading `https://` is removed and the domain lower-cased), and only one of them may be sent. Dates are ISO 8601 and the start may not be after the end. `contents` defaults to `highlights`; `text` returns up to 4,000 characters of page text per result; `none` returns links only. The key is checked before the model.
+
+The route calls Exa's `POST https://api.exa.ai/search` with `type: "auto"` and the slot's key in `x-api-key`. The response is `{ id, object: "search", model, data: [{ index, title, url, published_date, author, favicon, highlights? | text? }], usage: { cost_usd, search_time_ms } }`. Fields Exa does not know are `null`. Result URLs that are not http or https are dropped. `cost_usd` is Exa's own estimate, not an invoice. Exa's `auto` search returns no relevance score, so none is reported.
+
+Routing: slots rotate across healthy Exa keys (`EXA_API_KEY_<n>`), with up to three attempts inside a 50-second deadline. Exa errors are `{ requestId, error, tag }`; FreeRouter decides by HTTP status first and the tag second, because the tag list is open-ended:
+
+| Exa answer | Slot | Caller sees |
+| --- | --- | --- |
+| 401 `INVALID_API_KEY`; 402 `X402_*` (no key reached Exa); 403 `TEAM_BLOCKED`, `FEATURE_DISABLED` | marked invalid; next slot tried | `503 provider_unavailable` if no slot succeeds |
+| 402 `NO_MORE_CREDITS`, `API_KEY_BUDGET_EXCEEDED`, `TEAM_BUDGET_EXCEEDED` | benched until 00:00 UTC on the 1st of next month | `429 provider_quota_exhausted` when every slot is out of credit |
+| 429 `RATE_LIMIT_EXCEEDED` | benched for Retry-After (10 s by default) | `429 rate_limit_exceeded` if no slot succeeds |
+| 400 (`NUM_RESULTS_EXCEEDED`, `INVALID_REQUEST_BODY`, …) | unchanged; no failover | `400 invalid_request` |
+| 403 `PROHIBITED_CONTENT`, `CONTENT_FILTER_ERROR` | unchanged; no failover | `400 content_filtered` |
+| 5xx, 504, timeout, unreadable body | benched for 30 seconds | `503 provider_unavailable`, `504 gateway_timeout` or `502` |
+
+Other errors: `429 rate_limit_exceeded` when the key's or gateway's admission window is full or every slot is busy; `503 model_unavailable` when no healthy slot is configured; `503 dependency_unavailable` when MongoDB or Redis is unreachable; `499 client_closed_request` when the caller disconnects.
+
+Exa's Starter plan gives each account $10 of credit a month, reset on the 1st, with no payment method; an `auto` search of up to 10 results costs about $0.007 and highlights and text cost nothing extra on `/search`, so one account covers about 1,400 searches a month. Quota defaults are 60 requests a minute and 45 a day, shared across slots unless `QUOTA_CONFIG_JSON` defines per-slot groups. A key is checked on the Providers page with `GET https://api.exa.ai/websets/v0/teams/me`, which has no listed price and proves the key is valid but not that its balance is above zero.
+
+Discovery is `GET /v1/models?type=search`. The model stays `unavailable` (and the route returns `404 model_not_found` to an authenticated caller) until a live search with a configured key passes. Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
+
+## Retired routes
+
+`POST /v1/video/generations` was removed: Kling's API is sold as prepaid packages with no free API tier. `POST /v1/translations` and `POST /v1/search` were removed when they ran on LibreTranslate (whose hosted API needs a key from a paid portal) and Serper (whose 2,500 queries are a one-time trial), and were rebuilt on MyMemory and Exa, whose free tiers recur.
 
 ## Provider profiles and known behavior
 

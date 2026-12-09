@@ -12,6 +12,8 @@ export const env = {
   clientKeyHashSecret: process.env.CLIENT_KEY_HASH_SECRET,
   cronSecret: process.env.CRON_SECRET,
   baseUrl: process.env.FREE_ROUTER_BASE_URL,
+  /** Optional operator address sent to MyMemory as `de`, which raises its anonymous daily allowance. Never a caller's address. */
+  myMemoryEmail: process.env.MYMEMORY_CONTACT_EMAIL,
   providers: [
     { id: "openrouter", label: "OpenRouter", envPrefix: "OPEN_ROUTER_API_KEY_", baseUrl: "https://openrouter.ai/api/v1", count: 9 },
     { id: "google", label: "Google AI Studio", envPrefix: "GEMINI_API_KEY_", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", count: 9 },
@@ -34,6 +36,9 @@ export const env = {
     { id: "sightengine", label: "Sightengine", envPrefix: "SIGHTENGINE_API_KEY_", baseUrl: "https://api.sightengine.com/1.0", count: 9 },
     // Keyless: Reader is called without a key, so this provider has no slots.
     { id: "jina", label: "Jina Reader", envPrefix: "JINA_READER_KEY_", baseUrl: "https://r.jina.ai", count: 0 },
+    // Keyless: MyMemory's anonymous free quota needs no key. MYMEMORY_CONTACT_EMAIL (optional) raises it.
+    { id: "mymemory", label: "MyMemory", envPrefix: "MYMEMORY_KEY_", baseUrl: "https://api.mymemory.translated.net", count: 0 },
+    { id: "exa", label: "Exa", envPrefix: "EXA_API_KEY_", baseUrl: "https://api.exa.ai", count: 9 },
   ] as const,
   jevKey: process.env.JEV_TYPESAFE_API_KEY,
   smtpHost: process.env.SMTP_HOST,

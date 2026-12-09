@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, extractPlaygroundModels } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildSearchPlaygroundBody, buildTranslationPlaygroundBody, extractPlaygroundModels } from "@/lib/playground";
 
 describe("playground request builders", () => {
   it("creates OpenAI Decisions and native System One request bodies", () => {
@@ -122,3 +122,18 @@ describe("moderation and extract playground builders", () => {
   });
 });
 
+describe("translation and search playground bodies", () => {
+  it("builds a translation body and refuses aliases, empty text and text over 500 characters", () => {
+    expect(buildTranslationPlaygroundBody("mymemory/translate", " Hello ", "en", " fr ")).toEqual({ model: "mymemory/translate", input: " Hello ", source: "en", target: "fr" });
+    expect(() => buildTranslationPlaygroundBody("fr-auto", "x", "en", "fr")).toThrow(/concrete/);
+    expect(() => buildTranslationPlaygroundBody("mymemory/translate", " ", "en", "fr")).toThrow(/Enter/);
+    expect(() => buildTranslationPlaygroundBody("mymemory/translate", "é".repeat(501), "fr", "en")).toThrow(/500 characters/);
+    expect(buildTranslationPlaygroundBody("mymemory/translate", "😀".repeat(500), "en", "fr")).toMatchObject({ input: "😀".repeat(500) });
+  });
+
+  it("builds a search body with optional domains and refuses bad counts", () => {
+    expect(buildSearchPlaygroundBody("exa/search", " rust ", 3, "highlights", "")).toEqual({ model: "exa/search", query: "rust", num_results: 3, contents: "highlights" });
+    expect(buildSearchPlaygroundBody("exa/search", "q", 1, "none", "docs.rs, example.com")).toMatchObject({ include_domains: ["docs.rs", "example.com"] });
+    expect(() => buildSearchPlaygroundBody("exa/search", "q", 11, "none", "")).toThrow(/1 to 10/);
+  });
+});

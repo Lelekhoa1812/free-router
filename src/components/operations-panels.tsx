@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, Globe, HardDrive, Image as ImageIcon, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, Globe, HardDrive, Image as ImageIcon, Languages, Layers3, Mic, Radio, RefreshCw, Search, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSearchPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, buildTranslationPlaygroundBody, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
 const ATLAS_FREE_CAPACITY = 512 * MB;
@@ -130,7 +130,7 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr" | "moderation" | "extract";
+type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
@@ -146,9 +146,11 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-ocr" aria-selected={mode === "ocr"} aria-controls="play-panel" className={mode === "ocr" ? "active" : ""} onClick={() => setMode("ocr")}><FileText size={14} /> OCR <span>Pages</span></button>
       <button type="button" role="tab" id="play-tab-moderation" aria-selected={mode === "moderation"} aria-controls="play-panel" className={mode === "moderation" ? "active" : ""} onClick={() => setMode("moderation")}><ShieldCheck size={14} /> Moderation <span>Text rules</span></button>
       <button type="button" role="tab" id="play-tab-extract" aria-selected={mode === "extract"} aria-controls="play-panel" className={mode === "extract" ? "active" : ""} onClick={() => setMode("extract")}><Globe size={14} /> Extract <span>Web reader</span></button>
+      <button type="button" role="tab" id="play-tab-translation" aria-selected={mode === "translation"} aria-controls="play-panel" className={mode === "translation" ? "active" : ""} onClick={() => setMode("translation")}><Languages size={14} /> Translation <span>MyMemory</span></button>
+      <button type="button" role="tab" id="play-tab-search" aria-selected={mode === "search"} aria-controls="play-panel" className={mode === "search" ? "active" : ""} onClick={() => setMode("search")}><Search size={14} /> Search <span>Web</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : mode === "translation" ? <TranslationPlayground onDone={onDone} /> : mode === "search" ? <SearchPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -616,6 +618,129 @@ function ExtractPlayground({ onDone }: { onDone: (id: string) => void }) {
       {result && <div className="embedding-result-summary"><div><span>Title</span><b>{result.title || "—"}</b></div><div><span>Characters</span><b>{typeof result.content === "string" ? result.content.length.toLocaleString() : "—"}</b></div><div><span>Truncated</span><b>{result.truncated ? "Yes" : "No"}</b></div></div>}
       {result?.warning && <div className="playground-inline-note" role="status">Reader: {result.warning}</div>}
       {typeof result?.content === "string" && <div className="ocr-result"><MarkdownPreview content={result.content.length > EXTRACT_PREVIEW_CHARS ? result.content.slice(0, EXTRACT_PREVIEW_CHARS) : result.content} untrusted />{result.content.length > EXTRACT_PREVIEW_CHARS && <p className="muted">Preview shows the first {EXTRACT_PREVIEW_CHARS.toLocaleString()} of {result.content.length.toLocaleString()} characters. The API response carries the full content.</p>}</div>}
+    </ServiceInspector>
+  </div>;
+}
+
+function TranslationPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/translation/models");
+  const [model, setModel] = useState("");
+  const [text, setText] = useState("Good morning. The report is ready for review.");
+  const [source, setSource] = useState("en");
+  const [target, setTarget] = useState("fr");
+  const characters = [...text].length;
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to translate");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Translating with the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload = buildTranslationPlaygroundBody(model, text, source, target);
+      const response = await fetch("/api/admin/playground/translation", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Translation request failed (${response.status})`);
+      setResult({ ...data, durationMs: Date.now() - started, provider: "mymemory" });
+      setPhase("Translation completed"); onDone(data?.request_id || "translation-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Translation request failed."); setPhase("Translation failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const first = result?.data?.[0] as { text: string; match: number | null } | undefined;
+  const summary = result ? JSON.stringify({ object: result.object, model: result.model, source: result.source, target: result.target, data: result.data, usage: result.usage }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Translation playground">
+    <section className="play-composer" aria-label="Translation request composer">
+      <PlaygroundHeader kicker="TRANSLATION" title="Translate text between two languages" description="MyMemory translates one text of up to 500 characters. No key is used: every caller shares the gateway's free daily character quota." status="Non-streaming API" />
+      <label className="play-control embedding-model-control">Translation model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading translation models…" : "Select a translation model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><Languages size={18}/><b>No translation models are enabled</b><span>The keyless MyMemory model is listed once its live probe has passed.</span></div>}
+      <label className="play-control prompt-control">Text <span className="optional-label">{characters.toLocaleString()} of 500 characters</span><textarea className="field prompt-area embedding-input" value={text} onChange={(event) => setText(event.target.value)} disabled={busy} aria-invalid={characters > 500} /></label>
+      <div className="play-control-row">
+        <label className="play-control">Source language<input className="field" value={source} placeholder="en" onChange={(event) => setSource(event.target.value)} disabled={busy} /></label>
+        <label className="play-control">Target language<input className="field" value={target} placeholder="fr" onChange={(event) => setTarget(event.target.value)} disabled={busy} /></label>
+      </div>
+      <div className="play-submit-row"><p><Languages size={14} /> Use two-letter codes such as en, fr or ja, or a region such as pt-BR. Automatic detection is not supported.<small>{modelsError ? "Model list may be stale" : `${models.length} translation model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !text.trim() || characters > 500}><Languages size={15} /> Translate</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Translation inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {first && <div className="embedding-result-summary"><div><span>Languages</span><b>{result.source} → {result.target}</b></div><div><span>Match</span><b>{first.match === null ? "—" : first.match.toFixed(2)}</b></div><div><span>Characters</span><b>{result.usage?.characters ?? "—"}</b></div></div>}
+      {first && <p className="translation-output" lang={result.target}>{first.text}</p>}
+      {first && <p className="muted">A match of 1 means a human translation memory matched exactly; machine translation usually scores 0.85.</p>}
+    </ServiceInspector>
+  </div>;
+}
+
+function SearchPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/search/models");
+  const [model, setModel] = useState("");
+  const [query, setQuery] = useState("Recent research on retrieval-augmented generation evaluation");
+  const [numResults, setNumResults] = useState(5);
+  const [contents, setContents] = useState<"none" | "highlights" | "text">("highlights");
+  const [domains, setDomains] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to search");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Searching the web with the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload = buildSearchPlaygroundBody(model, query, numResults, contents, domains);
+      const response = await fetch("/api/admin/playground/search", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Search request failed (${response.status})`);
+      setResult({ ...data, durationMs: Date.now() - started, provider: "exa" });
+      setPhase("Search completed"); onDone(data?.request_id || "search-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Search request failed."); setPhase("Search failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const rows = (result?.data ?? []) as Array<{ index: number; title: string | null; url: string; published_date: string | null; author: string | null; text?: string; highlights?: string[] }>;
+  const summary = result ? JSON.stringify({ object: result.object, model: result.model, results: rows.length, usage: result.usage }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Search playground">
+    <section className="play-composer" aria-label="Search request composer">
+      <PlaygroundHeader kicker="WEB SEARCH" title="Search the web for pages that answer a query" description="Exa returns up to ten ranked pages, with highlights or page text. Each search spends part of a slot's free monthly Exa balance." status="Non-streaming API" />
+      <label className="play-control embedding-model-control">Search model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading search models…" : "Select a search model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><Search size={18}/><b>No search models are enabled</b><span>Add an Exa API key on the Providers page. The model is listed once a slot passes its live probe.</span></div>}
+      <label className="play-control prompt-control">Query <span className="optional-label">{query.length.toLocaleString()} of 2,000 characters</span><textarea className="field prompt-area embedding-input" value={query} maxLength={2000} onChange={(event) => setQuery(event.target.value)} disabled={busy} /></label>
+      <div className="play-control-row">
+        <label className="play-control">Results<input className="field" type="number" min={1} max={10} value={numResults} onChange={(event) => setNumResults(Number(event.target.value))} disabled={busy} /></label>
+        <label className="play-control">Contents<select className="field" value={contents} onChange={(event) => setContents(event.target.value as "none" | "highlights" | "text")} disabled={busy}><option value="highlights">Highlights</option><option value="text">Page text</option><option value="none">Links only</option></select></label>
+      </div>
+      <label className="play-control">Only these domains <span className="optional-label">Optional, comma separated</span><input className="field" value={domains} placeholder="arxiv.org, acm.org" onChange={(event) => setDomains(event.target.value)} disabled={busy} /></label>
+      <div className="play-submit-row"><p><Search size={14} /> Exa's free Starter balance resets to $10 on the 1st of each month; one search costs about $0.007.<small>{modelsError ? "Model list may be stale" : `${models.length} search model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !query.trim()}><Search size={15} /> Search</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Search inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {result && <div className="embedding-result-summary"><div><span>Results</span><b>{rows.length}</b></div><div><span>Exa estimate</span><b>{typeof result.usage?.cost_usd === "number" ? `$${result.usage.cost_usd.toFixed(4)}` : "—"}</b></div><div><span>Search time</span><b>{typeof result.usage?.search_time_ms === "number" ? `${result.usage.search_time_ms} ms` : "—"}</b></div></div>}
+      {result && !rows.length && <p className="muted">Exa found no pages for this query.</p>}
+      {rows.length > 0 && <ol className="rerank-results search-results" aria-label="Search results">{rows.map((row) => <li key={`${row.index}-${row.url}`}><span className="rerank-rank">#{row.index + 1}</span><span className="search-result-body"><a href={row.url} target="_blank" rel="noopener noreferrer nofollow">{row.title || row.url}</a><small>{new URL(row.url).hostname}{row.published_date ? ` · ${row.published_date.slice(0, 10)}` : ""}{row.author ? ` · ${row.author}` : ""}</small>{row.highlights?.map((highlight, index) => <span key={index} className="search-highlight">{highlight}</span>)}{row.text ? <span className="search-highlight">{row.text.length > 600 ? `${row.text.slice(0, 600)}…` : row.text}</span> : null}</span></li>)}</ol>}
     </ServiceInspector>
   </div>;
 }

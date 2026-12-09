@@ -11,8 +11,12 @@ describe("API scope parsing", () => {
     expect(parseApiScopes(["chat", "admin"])).toBeUndefined();
   });
 
-  it("drops the retired translation, search and video scopes so an older key stays editable", () => {
-    expect(parseApiScopes(["chat", "translation", "search", "video"])).toEqual(["chat"]);
-    expect(parseApiScopes(["translation"])).toBeUndefined();
+  it("drops the retired video scope so an older key stays editable", () => {
+    expect(parseApiScopes(["chat", "video"])).toEqual(["chat"]);
+    expect(parseApiScopes(["video"])).toBeUndefined();
+  });
+
+  it("accepts the rebuilt translation and search scopes", () => {
+    expect(parseApiScopes(["translation", "search"])).toEqual(["translation", "search"]);
   });
 });

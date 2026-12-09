@@ -18,6 +18,12 @@ function formatDuplicateTooltip(provider: Provider, duplicates: DuplicateSlotRef
   return `Duplicated with: ${targets.join(", ")}`;
 }
 
+/** What each keyless provider's shared free route allows, shown on its Providers card. */
+const KEYLESS_NOTES: Record<string, string> = {
+  jina: "No key required. Reader is called keyless (a key would bill tokens) and shares 20 requests a minute across the gateway.",
+  mymemory: "No key required. MyMemory's anonymous free quota is shared across the gateway's outgoing IP and resets daily.",
+};
+
 export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers: Provider[]; onRefresh: () => Promise<void>; onToast: (message: string) => void }) {
   const [shown, setShown] = useState<string[] | null>(null);
   const visibleIds = shown ?? providers.map((provider) => provider.id);
@@ -136,7 +142,7 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
         </span>
       </div>
       <div className="provider-cards">{visibleProviders.filter((provider) => provider.slots.length === 0).map((provider) => <article className="provider-card keyless-card" key={provider.id}>
-        <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>No key required. Requests use the keyless route, which shares the gateway's limit of 20 requests a minute.</p></div><span className="badge green"><span className="dot"/>Keyless</span></div>
+        <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{KEYLESS_NOTES[provider.id] ?? "No key required. Requests use the provider's keyless route."}</p></div><span className="badge green"><span className="dot"/>Keyless</span></div>
       </article>)}{visibleProviders.filter((provider) => provider.slots.length > 0).map((provider) => <article className="provider-card" key={provider.id}>
         <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{provider.configured} configured credentials · slot number preserves account quota grouping</p></div><span className={`badge ${provider.configured ? "green" : "amber"}`}><span className="dot"/>{provider.configured} / {provider.slots.length}</span></div>
         <div className="provider-key-list">{provider.slots.map((slot) => {
