@@ -4,7 +4,7 @@ export type EndpointDoc = {
   title: string;
   description: string;
   auth: "client" | "admin";
-  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "chat/responses";
+  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "translation" | "search" | "extract" | "video" | "moderation" | "chat/responses";
 };
 
 export const ENDPOINT_DOCS = {
@@ -43,6 +43,21 @@ export const ENDPOINT_DOCS = {
   audio: [
     { method: "POST", path: "/v1/audio/speech", title: "Text to speech", description: "Streams Fish Audio speech for one named speech model as MP3, WAV, Opus, or PCM. Audio starts playing as it is generated.", auth: "client", scope: "audio" },
     { method: "POST", path: "/v1/audio/transcriptions", title: "Speech to text", description: "Transcribes one uploaded audio file (up to 4 MiB) with a named transcription model and returns plain text.", auth: "client", scope: "audio" },
+  ] satisfies EndpointDoc[],
+  translation: [
+    { method: "POST", path: "/v1/translations", title: "Translate text", description: "Translates text between languages using open-source LibreTranslate API.", auth: "client", scope: "translation" },
+  ] satisfies EndpointDoc[],
+  search: [
+    { method: "POST", path: "/v1/search", title: "Google Search", description: "Performs web search queries with Serper API and returns organic search results.", auth: "client", scope: "search" },
+  ] satisfies EndpointDoc[],
+  extract: [
+    { method: "POST", path: "/v1/extract", title: "Extract webpage content", description: "Extracts clean LLM-ready text/markdown from any webpage URL using Jina Reader.", auth: "client", scope: "extract" },
+  ] satisfies EndpointDoc[],
+  video: [
+    { method: "POST", path: "/v1/video/generations", title: "Text to video", description: "Generates videos from text prompts using Kling AI model.", auth: "client", scope: "video" },
+  ] satisfies EndpointDoc[],
+  moderation: [
+    { method: "POST", path: "/v1/moderations", title: "Content moderation", description: "Checks text for profanity, personal data, and safety violations using Sightengine.", auth: "client", scope: "moderation" },
   ] satisfies EndpointDoc[],
 } as const;
 

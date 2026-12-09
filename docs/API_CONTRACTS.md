@@ -148,6 +148,26 @@ The response follows the OpenAI images shape with one image: `{"created": <unix 
 
 Live checks on 9 December 2026 (slot 6 for the four live tests; all six configured slots list models and run FLUX.1 Schnell): FLUX.1 Schnell returned a 1024x1024 JPEG in about 4 s, FLUX.2 Klein 9B returned JPEGs at 512x512 and 256x256 (1920x1080 rendered as 1920x1072, because sides are rounded to multiples of 16), and FLUX.2 Dev returned a 512x512 JPEG in about 7 s. Invalid input returned `400` and an unknown model path `400 not_found`. Cloudflare does not publish a text-to-video model in its catalogue, so no video route exists.
 
+## Translations
+
+`POST /v1/translations` requires the `translation` scope. Requests take JSON: `q` (non-empty string), `target` (target language code), optional `source` (source language code or `auto`), and optional `format` (`text` or `html`). Powered by open-source LibreTranslate. Returns `{ translatedText, detectedLanguage? }`.
+
+## Search
+
+`POST /v1/search` requires the `search` scope. Requests take JSON: `q` (non-empty search query), optional `num` (number of results, default 10), optional `gl` (country code), and optional `hl` (language code). Powered by Serper API with 2,500 free search queries. Returns `{ query, organic: [{ title, link, snippet, position }] }`.
+
+## Web Extract
+
+`POST /v1/extract` requires the `extract` scope. Requests take JSON: `url` (webpage URL to extract). Powered by Jina Reader. Returns `{ url, title?, content }` with LLM-ready markdown content.
+
+## Video Generation
+
+`POST /v1/video/generations` requires the `video` scope. Requests take JSON: `prompt` (text prompt for video generation), optional `duration` (in seconds), optional `aspect_ratio` (`16:9`, `9:16`, `1:1`), and optional `mode` (`std` or `pro`). Powered by Kling AI with daily free credits. Returns `{ id, status, video_url?, created_at }`.
+
+## Content Moderation
+
+`POST /v1/moderations` requires the `moderation` scope. Requests take OpenAI-compatible JSON: `input` (string or array of strings). Powered by Sightengine API (2,000 free operations/month). Returns `{ id, model: "sightengine/standard", results: [{ flagged, categories, category_scores }] }`.
+
 ## Provider profiles and known behavior
 
 Provider model catalog claims and observed generation capabilities are separate. The seed inventory and probe notes live in `src/lib/models/catalog.ts`. Unknown and experimental capabilities are excluded from automatic routing. At present the registry is a dated, checked-in snapshot; authenticated daily catalog discovery, complete probe workflows, capability retest management, and mutation-safe activation need further implementation.
