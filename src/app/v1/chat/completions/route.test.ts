@@ -320,6 +320,44 @@ describe("Chat Completions streaming startup",()=>{
     expect(mocks.settleQuota).toHaveBeenCalledWith(reservation,expect.objectContaining({outcome:"completed"}));
   });
 
+  it("asks upstream for usage, records it, and keeps it out of streams the client did not request",async()=>{
+    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
+    mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
+    mocks.upstreamChat.mockImplementation(async()=>new Response([
+      `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:null}]})}\n\n`,
+      `data: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:"stop"}],usage:{prompt_tokens:2,completion_tokens:1,total_tokens:3}})}\n\n`,
+      "data: [DONE]\n\n",
+    ].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({model:"google/gemini-3.6-flash",messages:[{role:"user",content:"Reply FR_OK"}],stream:true}),
+    }));
+    const text=await response.text();
+    expect(mocks.upstreamChat.mock.calls[0][2].stream_options).toEqual({include_usage:true});
+    expect(text).toContain("FR_OK");
+    expect(text).not.toContain("usage");
+    expect(collection.updateOne).toHaveBeenCalledWith(
+      {requestId:expect.any(String)},
+      expect.objectContaining({$set:expect.objectContaining({status:"completed",tokens:{read:2,write:1,cacheRead:null,cacheWrite:null}})}),
+    );
+  });
+
+  it("returns usage in a JSON completion only when the client asked for it",async()=>{
+    mocks.upstreamChat.mockImplementation(async()=>new Response([
+      `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:null}]})}\n\n`,
+      `data: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:"stop"}],usage:{prompt_tokens:2,completion_tokens:1,total_tokens:3}})}\n\n`,
+      "data: [DONE]\n\n",
+    ].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    const send=(extra:Record<string,unknown>)=>POST(new Request("https://freerouter.test/v1/chat/completions",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({model:"google/gemini-3.6-flash",messages:[{role:"user",content:"Reply FR_OK"}],...extra}),
+    }));
+    const quiet=await (await send({})).json();
+    expect(quiet).not.toHaveProperty("usage");
+    const reported=await (await send({stream_options:{include_usage:true}})).json();
+    expect(reported.usage).toEqual({prompt_tokens:2,completion_tokens:1,total_tokens:3});
+  });
+
   it("stops credential rotation and records a shared breaker after a model 503",async()=>{
     mocks.getProviderCredentials.mockReturnValue([
       {provider:"google",slot:1,secret:"key-1",fingerprint:"fingerprint-1"},

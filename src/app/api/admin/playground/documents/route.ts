@@ -4,6 +4,7 @@ import { jsonError, sameOrigin } from "@/lib/http";
 import { DOCUMENT_MODEL_BY_ID } from "@/lib/models/retrieval-catalog";
 import { readMultipartForm, readParsePage, validateParseForm } from "@/lib/retrieval-requests";
 import { dispatchNvidiaRetrieval } from "@/lib/providers/retrieval-routing";
+import { tokenCounts } from "@/lib/usage/tokens";
 import { upstreamParse } from "@/lib/providers/nvidia-retrieval";
 
 export const runtime = "nodejs";
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     estimate: maxOutputTokens,
     call: (credential, signal) => upstreamParse(profile, credential, { bytes: page.bytes, mime: page.mime, maxOutputTokens }, signal),
     usageTotal: (value) => value.usage.output_tokens,
+    usageTokens: (value) => tokenCounts({ output_tokens: value.usage.output_tokens }),
   });
   if (!result.ok) return result.response;
   return Response.json({ ...result.value, request_id: requestId }, { headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": profile.id } });

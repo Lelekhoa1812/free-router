@@ -7,6 +7,7 @@ import { useDailyBudget } from "@/lib/redis";
 import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision-routing";
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
 import { randomUUID } from "node:crypto";
+import { tokenCounts } from "@/lib/usage/tokens";
 
 export const runtime = "nodejs";
 
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
     if (!upstream.ok) return new Response(raw, { status: upstream.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     const parsed = JSON.parse(raw);
     const result = protocol === "decisions" ? systemOneToDecision(parsed, maps!, model!) : parsed;
-    void getDb().then((db) => db.collection("requests").insertOne({ requestId: `playground_jev_${Date.now()}`, requestedModel: input.body.model, model: parsed.model, provider: "jev", protocol, status: "completed", createdAt: new Date(), expiresAt: new Date(Date.now() + 7 * 86_400_000), usage: parsed.usage })).catch(() => undefined);
+    void getDb().then((db) => db.collection("requests").insertOne({ requestId: `playground_jev_${Date.now()}`, requestedModel: input.body.model, model: parsed.model, provider: "jev", protocol, status: "completed", createdAt: new Date(), expiresAt: new Date(Date.now() + 7 * 86_400_000), usage: parsed.usage, tokens: tokenCounts(parsed.usage) ?? null })).catch(() => undefined);
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch {
     return jsonError(503, "Jev is unavailable", "jev_unavailable");

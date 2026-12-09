@@ -8,6 +8,7 @@ import { upstreamEmbedding, EmbeddingProviderError, EmbeddingProviderRequestErro
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { checkAdmission, releaseAdmission } from "@/lib/redis";
 import { reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
+import { tokenCounts } from "@/lib/usage/tokens";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -169,7 +170,7 @@ export async function POST(request: Request) {
       await Promise.all([
         db.collection<any>("credential_health").updateOne({ provider: model.provider, fingerprint: credential.fingerprint }, { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream, updatedAt: finished } }, { upsert: true }),
         db.collection<any>("embedding_bindings").updateOne({ provider: model.provider, model: model.upstream, fingerprint: credential.fingerprint }, { $set: { status: "healthy", lastSuccessAt: finished, latencyMs: Date.now() - start, updatedAt: finished }, $unset: { cooldownUntil: "", reason: "" } }, { upsert: true }),
-        db.collection<any>("requests").insertOne({ requestId, keyId: auth.key._id.toString(), requestedModel: model.id, model: model.id, provider: model.provider, protocol: "embeddings", status: "completed", inputCount: Array.isArray(body.input) ? body.input.length : 1, usage, latencyMs: Date.now() - start, createdAt: new Date(start), expiresAt: new Date(Date.now() + 7 * 86_400_000) }),
+        db.collection<any>("requests").insertOne({ requestId, keyId: auth.key._id.toString(), requestedModel: model.id, model: model.id, provider: model.provider, protocol: "embeddings", status: "completed", inputCount: Array.isArray(body.input) ? body.input.length : 1, usage, tokens: tokenCounts(rawUsage) ?? null, latencyMs: Date.now() - start, createdAt: new Date(start), expiresAt: new Date(Date.now() + 7 * 86_400_000) }),
       ]).catch(() => undefined);
       return Response.json({ object: result.object, data: result.data, model: model.id, ...(result.usage ? { usage: result.usage } : {}) }, {
         headers: { ...noStore, "x-request-id": requestId, "x-freerouter-resolved-model": model.id },

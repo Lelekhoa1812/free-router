@@ -4,6 +4,7 @@ import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { RERANK_MODEL_BY_ID } from "@/lib/models/retrieval-catalog";
 import { validateRerankBody } from "@/lib/retrieval-requests";
 import { dispatchNvidiaRetrieval } from "@/lib/providers/retrieval-routing";
+import { tokenCounts } from "@/lib/usage/tokens";
 import { fitRerankDocuments, RetrievalRequestError, upstreamRerank, type CanonicalRerankRequest } from "@/lib/providers/nvidia-retrieval";
 
 export const runtime = "nodejs";
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
     estimate,
     call: (credential, signal) => upstreamRerank(model, credential, scored, signal),
     usageTotal: (value) => value.usage?.total_tokens,
+    usageTokens: (value) => tokenCounts({ total_tokens: value.usage?.total_tokens }),
   });
   if (!result.ok) return result.response;
   return Response.json({ ...result.value, request_id: requestId }, { headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id } });

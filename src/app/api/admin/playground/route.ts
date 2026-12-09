@@ -7,6 +7,7 @@ import { checkAdmission, releaseAdmission } from "@/lib/redis";
 import { getDb } from "@/lib/db";
 import { reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 import { estimateOutputReserve, estimatePromptTokens, resolveUsage } from "@/lib/quota/estimate";
+import { tokenCounts } from "@/lib/usage/tokens";
 import { readJson, sameOrigin } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -161,7 +162,7 @@ export async function POST(request: Request) {
                 attempts,
                 toolCalls: [...tools.values()],
               };
-              void getDb().then((db) => db.collection("requests").insertOne({ requestId, requestedModel: body.model, model: model.id, provider: model.provider, status: "completed", durationMs: metrics.durationMs, usage, createdAt: new Date(startedAt), expiresAt: new Date(completedAt + 7 * 86_400_000) })).catch(() => undefined);
+              void getDb().then((db) => db.collection("requests").insertOne({ requestId, requestedModel: body.model, model: model.id, provider: model.provider, status: "completed", durationMs: metrics.durationMs, usage, tokens: tokenCounts(usage) ?? null, createdAt: new Date(startedAt), expiresAt: new Date(completedAt + 7 * 86_400_000) })).catch(() => undefined);
               attemptOutcome = "completed";
               send("complete", metrics);
               isClosed = true;

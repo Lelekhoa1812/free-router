@@ -15,6 +15,7 @@ import { clearModelOverload, isPersistedModelCoolingDown, recordModelOverload } 
 import { applyVerdict, classifyUpstream, summarizeFailures, type UpstreamVerdict } from "@/lib/failures";
 import { quotaFailure, quotaVerdict, reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 import { estimateOutputReserve, estimatePromptTokens, resolveUsage } from "@/lib/quota/estimate";
+import { tokenCounts } from "@/lib/usage/tokens";
 import { RequestValidationError } from "@/lib/validation";
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -62,7 +63,7 @@ function supportsRequest(profile: ModelProfile, body: CanonicalChat) {
   if (effort && effort !== "medium" && !supportsReasoningEffort(profile,effort) && !fastAliasHint) return false;
   return true;
 }
-function providerRequestBody(profile:ModelProfile,input:CanonicalChat,alias:boolean){const body:any={...input,model:profile.upstream,stream:true};const fastAliasHint=alias&&(input.reasoning_effort==="low"||input.reasoning_effort==="minimal")&&profile.latency==="fast";if(fastAliasHint&&!supportsReasoningEffort(profile,input.reasoning_effort))delete body.reasoning_effort;return body;}
+function providerRequestBody(profile:ModelProfile,input:CanonicalChat,alias:boolean){const body:any={...input,model:profile.upstream,stream:true,stream_options:{...input.stream_options,include_usage:true}};const fastAliasHint=alias&&(input.reasoning_effort==="low"||input.reasoning_effort==="minimal")&&profile.latency==="fast";if(fastAliasHint&&!supportsReasoningEffort(profile,input.reasoning_effort))delete body.reasoning_effort;return body;}
 function validateGenerated(input:CanonicalChat,content:string,toolCalls:any[]){
   const format=input.response_format as any;
   if(format?.type==="json_object"){try{JSON.parse(content)}catch{return "invalid_json_output"}}
@@ -174,6 +175,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                     if(Object.keys(delta).length||choice.finish_reason)visibleChoices.push({...choice,delta});
                   }
                   const cleaned={...normalized,...(Array.isArray(normalized.choices)?{choices:visibleChoices}:{})};
+                  if(input.stream_options?.include_usage!==true)delete cleaned.usage;
                   const meaningful=visibleChoices.some((c:any)=>{const d=c.delta||{};return (typeof d.content==="string"&&d.content.length>0)||(d.tool_calls?.length>0)||typeof d.refusal==="string";});
                   if(meaningful)semantic=true;
                   if(strict){
@@ -212,7 +214,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 if(!terminalFinish&&semanticDelivered)write(`data: ${JSON.stringify({id:`chatcmpl-${rid}`,object:"chat.completion.chunk",created:Math.floor(Date.now()/1000),model:profile.id,choices:[{index:0,delta:{},finish_reason:sawToolCall?"tool_calls":"stop"}]})}\n\n`);
                 write("data: [DONE]\n\n");
                 attemptOutcome="completed";
-                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"completed",resolvedModel:profile.id,completedAt:new Date(),[`attempts.${attemptIndex}.status`]:"completed"}});
+                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"completed",resolvedModel:profile.id,completedAt:new Date(),tokens:tokenCounts(attemptUsage)??null,[`attempts.${attemptIndex}.status`]:"completed"}});
                 finalStatus="completed";break;
               }catch(error){
                 attemptOutcome=aborter.signal.aborted?"cancelled":"failed";
@@ -319,14 +321,14 @@ export async function POST(request: Request) {
         const content = normalized.map(e => (e as any)?.choices?.[0]?.delta?.content || "").join("");
         const toolCalls = new Map<number, any>();
         for (const event of normalized as any[]) for (const call of event.choices?.[0]?.delta?.tool_calls || []) { const prior = toolCalls.get(call.index) || { id: call.id, type: "function", function: { name: "", arguments: "" } }; if (call.id) prior.id = call.id; if (call.function?.name) prior.function.name += call.function.name; if (call.function?.arguments) prior.function.arguments += call.function.arguments; toolCalls.set(call.index, prior); }
-        await releaseAdmission(scopes, lease); await db?.collection("requests").updateOne({ requestId: rid }, { $set: { status: "completed", completedAt: new Date() } });
-        const finish=(normalized as any[]).map(e=>e?.choices?.[0]?.finish_reason).filter(Boolean).at(-1);const usage=(normalized as any[]).map(e=>e?.usage).filter(Boolean).at(-1);const toolList=[...toolCalls.values()];attemptTools=toolList;const invalid=validateGenerated(input,content,toolList);
+        await releaseAdmission(scopes, lease); const usage=(normalized as any[]).map(e=>e?.usage).filter(Boolean).at(-1); await db?.collection("requests").updateOne({ requestId: rid }, { $set: { status: "completed", completedAt: new Date(), tokens: tokenCounts(usage) ?? null } });
+        const finish=(normalized as any[]).map(e=>e?.choices?.[0]?.finish_reason).filter(Boolean).at(-1);const toolList=[...toolCalls.values()];attemptTools=toolList;const invalid=validateGenerated(input,content,toolList);
         attemptUsage=usage;attemptContent=content;
         if(invalid){attemptOutcome="failed";failures.push(verdictFor(200,invalid));await db.collection("model_bindings").updateOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint},{$set:{schemaStatus:"failed",schemaFailure:invalid,checkedAt:new Date()}},{upsert:true});continue;}
         if((input.response_format as any)?.type==="json_schema"||(input.tools as any[]|undefined)?.some(t=>t.function?.strict===true))await db.collection("model_bindings").updateOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint},{$set:{schemaStatus:"passed",schemaCheckedAt:new Date()},$unset:{schemaFailure:""}},{upsert:true});
         const choices = [{ index: 0, message: { role: "assistant", content: content || null, ...(toolCalls.size ? { tool_calls: [...toolCalls.values()] } : {}) }, finish_reason: finish || (toolCalls.size ? "tool_calls" : "stop") }];
         attemptOutcome="completed";
-        return Response.json({ id: (first as any)?.id || `chatcmpl-${rid}`, object: "chat.completion", created: (first as any)?.created || Math.floor(Date.now()/1000), model: input.model, choices, ...(usage?{usage}:{}) }, { headers: { "cache-control": "no-store", "x-request-id": rid, "x-freerouter-resolved-model": profile.id } });
+        return Response.json({ id: (first as any)?.id || `chatcmpl-${rid}`, object: "chat.completion", created: (first as any)?.created || Math.floor(Date.now()/1000), model: input.model, choices, ...(usage&&input.stream_options?.include_usage===true?{usage}:{}) }, { headers: { "cache-control": "no-store", "x-request-id": rid, "x-freerouter-resolved-model": profile.id } });
       } catch (e) { attemptOutcome=request.signal.aborted?"cancelled":"failed"; if (admitted) await releaseAdmission(scopes, lease).catch(() => undefined); failures.push(verdictFor(null,e instanceof Error ? e.name : "error")); }
       finally {
         if (admitted) { await releaseAdmission(scopes, lease).catch(() => undefined); admitted = false; }

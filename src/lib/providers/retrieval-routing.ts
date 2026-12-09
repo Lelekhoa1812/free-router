@@ -5,6 +5,7 @@ import { getProviderCredentials, type ProviderCredential } from "@/lib/providers
 import { RetrievalProviderError, RetrievalRequestError, type RetrievalCredential } from "@/lib/providers/nvidia-retrieval";
 import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
 import { reserveQuota, settleQuota, type QuotaReservation, type SettlementOutcome } from "@/lib/quota/ledger";
+import { tokenCounts, type TokenCounts } from "@/lib/usage/tokens";
 
 export const RETRIEVAL_MAX_ATTEMPTS = 3;
 export const RETRIEVAL_ATTEMPT_MS = 120_000;
@@ -30,6 +31,8 @@ export interface RetrievalDispatchInput<T> {
   call: (credential: RetrievalCredential, signal: AbortSignal) => Promise<T>;
   /** Provider-reported tokens used to settle the reservation; undefined keeps the estimate. */
   usageTotal: (value: T) => number | undefined;
+  /** Provider-reported token split recorded with the request; omit when the response carries no usable split. */
+  usageTokens?: (value: T) => TokenCounts | undefined;
 }
 
 export type RetrievalDispatch<T> = { ok: true; value: T; credential: ProviderCredential } | { ok: false; response: Response };
@@ -170,7 +173,7 @@ export async function dispatchNvidiaRetrieval<T>(input: RetrievalDispatchInput<T
       await Promise.all([
         db.collection<any>("credential_health").updateOne({ provider: "nvidia", fingerprint: credential.fingerprint }, { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream, updatedAt: finished } }, { upsert: true }),
         db.collection<any>("retrieval_bindings").updateOne({ provider: "nvidia", model: model.upstream, fingerprint: credential.fingerprint }, { $set: { status: "healthy", lastSuccessAt: finished, latencyMs: Date.now() - startedAt, updatedAt: finished }, $unset: { cooldownUntil: "", reason: "" } }, { upsert: true }),
-        db.collection<any>("requests").insertOne({ requestId, keyId: clientId, requestedModel: model.id, model: model.id, provider: "nvidia", protocol, status: "completed", usage, latencyMs: Date.now() - startedAt, createdAt: new Date(startedAt), expiresAt: new Date(Date.now() + 7 * 86_400_000) }),
+        db.collection<any>("requests").insertOne({ requestId, keyId: clientId, requestedModel: model.id, model: model.id, provider: "nvidia", protocol, status: "completed", usage, tokens: input.usageTokens?.(value) ?? null, latencyMs: Date.now() - startedAt, createdAt: new Date(startedAt), expiresAt: new Date(Date.now() + 7 * 86_400_000) }),
       ]).catch(() => undefined);
       return { ok: true, value, credential };
     } catch (error) {

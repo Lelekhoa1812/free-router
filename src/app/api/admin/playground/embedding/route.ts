@@ -6,6 +6,7 @@ import { EMBEDDING_MODEL_BY_ID } from "@/lib/models/embedding-catalog";
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { EmbeddingProviderError, upstreamEmbedding, type CanonicalEmbeddingRequest } from "@/lib/providers/embeddings";
 import { checkAdmission, releaseAdmission } from "@/lib/redis";
+import { tokenCounts } from "@/lib/usage/tokens";
 import { reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 
 export const runtime = "nodejs";
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
       await Promise.all([
         db.collection<any>("credential_health").updateOne({ provider: model.provider, fingerprint: credential.fingerprint }, { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream } }, { upsert: true }),
         db.collection<any>("embedding_bindings").updateOne({ provider: model.provider, model: model.upstream, fingerprint: credential.fingerprint }, { $set: { status: "healthy", lastSuccessAt: finished, updatedAt: finished }, $unset: { cooldownUntil: "", reason: "" } }, { upsert: true }),
-        db.collection<any>("requests").insertOne({ requestId, requestedModel: model.id, model: model.id, provider: model.provider, protocol: "embeddings", actor: "admin-playground", status: "completed", inputCount: inputs.length, usage, createdAt: new Date(), expiresAt: new Date(Date.now() + 7 * 86_400_000) }),
+        db.collection<any>("requests").insertOne({ requestId, requestedModel: model.id, model: model.id, provider: model.provider, protocol: "embeddings", actor: "admin-playground", status: "completed", inputCount: inputs.length, usage, tokens: tokenCounts(response.usage) ?? null, createdAt: new Date(), expiresAt: new Date(Date.now() + 7 * 86_400_000) }),
       ]).catch(() => undefined);
       return Response.json({ object: response.object, data: response.data, model: model.id, ...(response.usage ? { usage: response.usage } : {}), request_id: requestId }, { headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id } });
     } catch (error) {
