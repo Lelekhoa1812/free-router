@@ -14,6 +14,9 @@ const FIELD_SPECS: Record<string, CredentialFieldSpec[]> = {
   cloudflare: [
     { name: "accountId", label: "Account ID", placeholder: "32-character hex ID", hint: "The Cloudflare account that owns the Workers AI quota. It is 32 hexadecimal characters.", pattern: /^[a-f0-9]{32}$/i },
   ],
+  sightengine: [
+    { name: "apiUser", label: "API user", placeholder: "1234567", hint: "The api_user shown on the Sightengine API keys page. It is sent with the API secret on every moderation request.", pattern: /^[A-Za-z0-9_-]{3,64}$/ },
+  ],
 };
 
 export function credentialFieldSpecs(provider: string): CredentialFieldSpec[] {

@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Activity, ArrowUpRight, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, FileText, Image as ImageIcon, KeyRound, Layers3, MessageSquareText, Mic, Sparkles, Waypoints } from "lucide-react";
+import { Activity, ArrowUpRight, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, FileText, Globe, Image as ImageIcon, KeyRound, Layers3, MessageSquareText, Mic, ShieldCheck, Sparkles, Waypoints } from "lucide-react";
 import { DOCUMENTED_EMBEDDING_POLICY, ENDPOINT_DOCS, type EndpointDoc } from "@/lib/endpoints-docs";
 import { EMBEDDING_MODELS } from "@/lib/models/embedding-catalog";
 import { DOCUMENT_MODELS, RERANK_MODELS } from "@/lib/models/retrieval-catalog";
 import { SPEECH_MODELS, TRANSCRIPTION_MODELS } from "@/lib/models/audio-catalog";
 import { OCR_MODELS } from "@/lib/models/ocr-catalog";
 import { IMAGE_MODELS } from "@/lib/models/image-catalog";
+import { MODERATION_MODELS } from "@/lib/models/moderation-catalog";
+import { EXTRACT_MODELS } from "@/lib/models/extract-catalog";
 
-type Section = "llm" | "decisions" | "embeddings" | "retrieval" | "audio" | "images" | "ocr";
+type Section = "llm" | "decisions" | "embeddings" | "retrieval" | "audio" | "images" | "ocr" | "moderation" | "extract";
 type Language = "curl" | "typescript" | "python";
 
 export function EndpointsPage() {
@@ -273,6 +275,43 @@ with open("scan.pdf", "rb") as file:
 result = response.json()
 print(result["markdown"], result["failed_pages"])`,
       },
+      moderation: {
+        curl: `curl ${url}/moderations -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"sightengine/text-rules","input":"This is a test message.","lang":"en"}'`,
+        typescript: `const response = await fetch("${url}/moderations", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
+  body: JSON.stringify({ model: "sightengine/text-rules", input: ["First message", "Second message"], lang: "en" }),
+});
+const { results } = await response.json();
+console.log(results.map((item) => item.flagged));`,
+        python: `import requests
+
+response = requests.post(
+    "${url}/moderations",
+    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={"model": "sightengine/text-rules", "input": "This is a test message.", "lang": "en"},
+)
+print([item["flagged"] for item in response.json()["results"]])`,
+      },
+      extract: {
+        curl: `curl ${url}/extract -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"url":"https://example.com"}'`,
+        typescript: `const response = await fetch("${url}/extract", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
+  body: JSON.stringify({ url: "https://example.com" }),
+});
+const { title, content } = await response.json();
+console.log(title, content.slice(0, 200));`,
+        python: `import requests
+
+response = requests.post(
+    "${url}/extract",
+    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={"url": "https://example.com"},
+)
+page = response.json()
+print(page["title"], page["content"][:200])`,
+      },
     };
   }, [baseUrl]);
 
@@ -284,6 +323,8 @@ print(result["markdown"], result["failed_pages"])`,
     { id: "audio" as Section, label: "Speech & transcription", eyebrow: "AUDIO MODELS", title: "Speak and transcribe with named models", detail: "Text to speech streams audio from Fish Audio or ElevenLabs. Speech to text returns a transcript for one uploaded file. Both take an explicit model ID and never use an alias.", icon: AudioLines },
     { id: "images" as Section, label: "Images", eyebrow: "IMAGE MODELS", title: "Generate images with a named model", detail: "Image generation runs FLUX models on Cloudflare Workers AI. Each request names one model, and the image comes back as base64 JPEG.", icon: ImageIcon },
     { id: "ocr" as Section, label: "Document OCR", eyebrow: "DOCUMENT MODELS", title: "Read scanned documents with a named model", detail: "OCR reads one PDF of up to 30 pages, or one PNG or JPEG page, and returns Markdown for each page. Pages that could not be read are reported with their page numbers.", icon: FileText },
+    { id: "moderation" as Section, label: "Text moderation", eyebrow: "RULE-BASED MODERATION", title: "Check text with a named moderation model", detail: "Sightengine's rule model checks text for profanity, personal data, links, drugs, weapons, violence, self-harm, extremism, spam and more. Each match names its category and position.", icon: ShieldCheck },
+    { id: "extract" as Section, label: "Web extract", eyebrow: "KEYLESS READER", title: "Read a public page as Markdown", detail: "Jina Reader fetches a public URL and returns its main content. It needs no key, so the route is free and shares Reader's per-minute limit.", icon: Globe },
   ];
 
   const current = sections.find((item) => item.id === section)!;
@@ -326,14 +367,16 @@ print(result["markdown"], result["failed_pages"])`,
         {section === "retrieval" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> there is no retrieval alias or automatic routing. Each request names one rerank or parse model. Documents over the model's pair window are rejected unless <code>truncate</code> is set to <code>END</code>.</span></div>}
         {section === "images" && <div className="endpoint-note endpoint-note-violet"><ImageIcon size={15}/><span><b>Explicit model selection:</b> there is no image alias or automatic routing. Cloudflare Workers AI tokens and account IDs are configured on the Providers page. Each account has a daily Workers AI allowance, and a slot that runs out is skipped for an hour.</span></div>}
         {section === "ocr" && <div className="endpoint-note endpoint-note-blue"><FileText size={15}/><span><b>Explicit model selection:</b> there is no OCR alias or automatic routing. OCR runs on Chandra pipelines saved in Datalab, one per Providers slot. A PDF longer than 30 pages is rejected with HTTP 413; split it and send the parts.</span></div>}
+        {section === "moderation" && <div className="endpoint-note endpoint-note-violet"><ShieldCheck size={15}/><span><b>Explicit model selection:</b> there is no moderation alias. Sightengine API users and secrets are configured on the Providers page, one pair per slot. Each text counts as one Sightengine operation, and the free plan allows 2,000 operations a month and 500 a day.</span></div>}
+        {section === "extract" && <div className="endpoint-note endpoint-note-green"><Globe size={15}/><span><b>No key needed:</b> Reader is called without a key because keys bill tokens. Reader allows 20 requests a minute across the gateway, so a busy moment returns 429 with Retry-After.</span></div>}
         {section === "audio" && <div className="endpoint-note endpoint-note-blue"><AudioLines size={15}/><span><b>Explicit model selection:</b> there is no audio alias or automatic routing. Fish Audio and ElevenLabs keys are configured on the Providers page. <code>fish/s3-pro-free</code> speech needs no account credit. ElevenLabs speech draws on the plan's monthly characters and transcription on its credits. WAV output is available from Fish only.</span></div>}
         {section === "embeddings" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> {DOCUMENTED_EMBEDDING_POLICY.autoRouted ? "This endpoint supports automatic routing." : "there is no embedding alias or automatic model routing."} Request one concrete embedding model ID from <code>{DOCUMENTED_EMBEDDING_POLICY.discoveryPath}</code>. Chat aliases such as <code>fr-auto</code> are not embedding models.</span></div>}
 
-        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : section === "images" ? "Image generation" : section === "ocr" ? "Document OCR" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
+        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : section === "images" ? "Image generation" : section === "ocr" ? "Document OCR" : section === "moderation" ? "Text moderation" : section === "extract" ? "Web extract" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
         <div className="endpoint-directory">{ENDPOINT_DOCS[section].map((endpoint) => <EndpointRow key={`${endpoint.method} ${endpoint.path}`} endpoint={endpoint} onCopy={copy} copied={copied}/>)}</div>
 
         <section className="endpoint-example panel">
-          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : section === "images" ? "Generate an image" : section === "ocr" ? "Read a document" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
+          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : section === "images" ? "Generate an image" : section === "ocr" ? "Read a document" : section === "moderation" ? "Check a text" : section === "extract" ? "Read a page" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
           <div className="endpoint-code-wrap"><pre><code>{examples[section][language]}</code></pre><button className="endpoint-code-copy" onClick={() => void copy(examples[section][language], "Example copied")} aria-label="Copy example">{copied === "Example copied" ? <Check size={14}/> : <Clipboard size={14}/>}<span>{copied === "Example copied" ? "Copied" : "Copy"}</span></button></div>
         </section>
 
@@ -359,6 +402,14 @@ print(result["markdown"], result["failed_pages"])`,
             <ContractCard icon={<AudioLines size={15}/>} title="Explicit audio models" body="Speech and transcription take one concrete model ID. fish/s3-pro-free synthesizes speech without account credit. ElevenLabs models (elevenlabs/eleven_v3, elevenlabs/eleven_flash_v2_5, elevenlabs/scribe_v2) use the plan characters of each key. A paid model returns 503 when no key with credit is available." />
             <ContractCard icon={<Mic size={15}/>} title="Streaming & uploads" body="Speech responses stream audio as it is generated, with Content-Type set by format (mp3, wav, opus, pcm). Input is at most 4,096 characters. Transcription takes one multipart file of at most 4 MiB and returns plain text without speaker markers." />
             <ContractCard icon={<Activity size={15}/>} title="Key rotation & failover" body="Requests rotate across healthy Fish key slots and skip keys with no credit for the chosen model. x-freerouter-account-slot names the slot that served the request; it never reveals a key. Once audio has started, a provider failure ends the stream rather than restarting it." />
+          </> : section === "moderation" ? <>
+            <ContractCard icon={<ShieldCheck size={15}/>} title="Rule categories" body="Each result reports flagged, a boolean for each of the twelve categories, and matches with the matched text, its type, its intensity where Sightengine gives one, and character positions. The rule model returns no scores, so none are reported." />
+            <ContractCard icon={<Code2 size={15}/>} title="Inputs & language" body="Send one string or up to 16 strings, each at most 10,000 characters. lang takes one to five ISO 639-1 codes and defaults to en. Unknown fields are rejected." />
+            <ContractCard icon={<Activity size={15}/>} title="Key rotation & limits" body="Requests rotate across healthy Sightengine slots. The free plan allows one request a second per account, so a batch is paced. A slot that returns 429 is skipped for a minute." />
+          </> : section === "extract" ? <>
+            <ContractCard icon={<Globe size={15}/>} title="Public pages only" body="Send one absolute http or https URL without credentials. Localhost, private and link-local addresses are refused before any call." />
+            <ContractCard icon={<FileText size={15}/>} title="Markdown output" body="The response carries the final URL after redirects, the page title and description, and the main content as Markdown. Content longer than one million characters is cut and marked truncated." />
+            <ContractCard icon={<Activity size={15}/>} title="Shared free limit" body="Reader allows 20 requests a minute without a key, shared across the gateway. A 429 from Reader returns with Retry-After. FreeRouter does not cache pages." />
           </> : section === "decisions" ? <>
             <ContractCard icon={<Waypoints size={15}/>} title="Two wire contracts" body="Use /v1/decisions for OpenAI's ordered question format, or /v1/systemone for TypeSafe's native state and named questions. The same FreeRouter key works for both." />
             <ContractCard icon={<Activity size={15}/>} title="Jev credits & streaming" body="Calls consume the existing TypeSafe account credits. FreeRouter does not top up. Jev has no streaming contract; stream:true is rejected." />
@@ -376,6 +427,8 @@ print(result["markdown"], result["failed_pages"])`,
         {section === "audio" && <section className="endpoint-embedding-inventory" aria-label="Audio models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Audio models</h3><p>Exact IDs only. Speech and transcription are enabled when a Fish Audio key with the matching credit is configured.</p></div><span>{SPEECH_MODELS.length + TRANSCRIPTION_MODELS.length} models</span></div><div className="endpoint-embedding-grid">{[...SPEECH_MODELS, ...TRANSCRIPTION_MODELS].filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{model.kind === "speech" ? `Speech · ${model.tier === "free" ? "free tier, no account credit" : model.provider === "elevenlabs" ? "plan characters" : "account credit"}` : model.provider === "elevenlabs" ? "Transcription · plan credits" : "Transcription · account credit"}</p></article>)}</div><p className="endpoint-inventory-footnote">Audio models are not listed by GET /v1/models; use the IDs above.</p></section>}
         {section === "embeddings" && <section className="endpoint-embedding-inventory" aria-label="Certified embedding models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Certified embedding models</h3><p>Exact IDs only. Current endpoint availability depends on healthy provider credentials.</p></div><span>{EMBEDDING_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{EMBEDDING_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className={`endpoint-provider-tag provider-${model.provider}`}>{model.provider}</span></div><code>{model.id}</code><p>{model.dimensions.minimum === model.dimensions.maximum ? `${model.dimensions.default} dimensions` : `${model.dimensions.minimum}–${model.dimensions.maximum} dimensions`}{model.inputType === "required" ? " · query or passage required" : model.inputType === "optional" ? " · query/passage optional" : " · text input"}</p></article>)}</div><p className="endpoint-inventory-footnote">Nemotron VL entries currently accept text only through FreeRouter. Choose the same model and retrieval mode for indexed passages and search queries.</p></section>}
 
+        {section === "moderation" && <section className="endpoint-embedding-inventory" aria-label="Moderation models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Moderation models</h3><p>Exact IDs only. The model is listed while a Sightengine slot with an API user is healthy.</p></div><span>{MODERATION_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{MODERATION_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className="endpoint-provider-tag provider-sightengine">sightengine</span></div><code>{model.id}</code><p>Twelve rule categories · one operation per text</p></article>)}</div></section>}
+        {section === "extract" && <section className="endpoint-embedding-inventory" aria-label="Extract models"><div className="endpoint-inventory-heading"><div><span className="endpoints-eyebrow">MODEL-SPECIFIC ROUTES</span><h3>Extract models</h3><p>Exact IDs only. Reader needs no key, so no Providers slot is required.</p></div><span>{EXTRACT_MODELS.filter((model) => model.status === "ready").length} models</span></div><div className="endpoint-embedding-grid">{EXTRACT_MODELS.filter((model) => model.status === "ready").map((model) => <article className="endpoint-embedding-model" key={model.id}><div><b>{model.label}</b><span className="endpoint-provider-tag provider-jina">jina</span></div><code>{model.id}</code><p>Public http and https pages · content up to 1,000,000 characters</p></article>)}</div></section>}
         <section className="endpoint-errors panel"><div><span className="endpoints-eyebrow">COMMON BEHAVIOR</span><h3>Authentication, limits & errors</h3></div><div className="endpoint-error-content"><div><b>Bearer authentication</b><p>All public API routes require <code>Authorization: Bearer sk-fr-…</code>. Dashboard login cookies do not authorize API calls. Responses are <code>Cache-Control: no-store</code>.</p></div><div><b>Request limits</b><p>JSON request bodies are limited to 4 MiB. Output allowance defaults to 8,192 tokens and is bounded by the selected model profile. Quota limits return HTTP 429 with <code>Retry-After</code>.</p></div><div><b>Stable error envelope</b><p>Errors include an OpenAI-style <code>error</code> object with a stable code and request ID. Expect 400 invalid input, 401 invalid key, 403 scope/model denial, 404 unknown model/resource, 429 quota, 502 invalid upstream output, or 503 unavailable service.</p></div></div></section>
         <footer className="endpoint-footer"><span>FreeRouter API · v1</span><span>Use <code>GET /v1/models</code> to discover the models allowed for your key.</span><a href="https://github.com/Lelekhoa1812/free-router/blob/main/docs/API_CONTRACTS.md" target="_blank" rel="noreferrer">Full API contract <ExternalLink size={12}/></a>{section === "embeddings" && <a href="https://github.com/Lelekhoa1812/free-router/blob/main/docs/EMBEDDINGS.md" target="_blank" rel="noreferrer">Provider probe report <ExternalLink size={12}/></a>}</footer>
       </main>

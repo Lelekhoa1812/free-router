@@ -135,7 +135,9 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
           <span className="provider-filter-count">{visibleProviders.length} of {providers.length} shown</span>
         </span>
       </div>
-      <div className="provider-cards">{visibleProviders.map((provider) => <article className="provider-card" key={provider.id}>
+      <div className="provider-cards">{visibleProviders.filter((provider) => provider.slots.length === 0).map((provider) => <article className="provider-card keyless-card" key={provider.id}>
+        <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>No key required. Requests use the keyless route, which shares the gateway's limit of 20 requests a minute.</p></div><span className="badge green"><span className="dot"/>Keyless</span></div>
+      </article>)}{visibleProviders.filter((provider) => provider.slots.length > 0).map((provider) => <article className="provider-card" key={provider.id}>
         <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{provider.configured} configured credentials · slot number preserves account quota grouping</p></div><span className={`badge ${provider.configured ? "green" : "amber"}`}><span className="dot"/>{provider.configured} / {provider.slots.length}</span></div>
         <div className="provider-key-list">{provider.slots.map((slot) => {
           const duplicates = slot.duplicates ?? [];

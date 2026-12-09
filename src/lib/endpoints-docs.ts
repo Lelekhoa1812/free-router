@@ -4,7 +4,7 @@ export type EndpointDoc = {
   title: string;
   description: string;
   auth: "client" | "admin";
-  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "translation" | "search" | "extract" | "video" | "moderation" | "chat/responses";
+  scope?: "chat" | "responses" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "extract" | "moderation" | "chat/responses";
 };
 
 export const ENDPOINT_DOCS = {
@@ -44,20 +44,13 @@ export const ENDPOINT_DOCS = {
     { method: "POST", path: "/v1/audio/speech", title: "Text to speech", description: "Streams Fish Audio speech for one named speech model as MP3, WAV, Opus, or PCM. Audio starts playing as it is generated.", auth: "client", scope: "audio" },
     { method: "POST", path: "/v1/audio/transcriptions", title: "Speech to text", description: "Transcribes one uploaded audio file (up to 4 MiB) with a named transcription model and returns plain text.", auth: "client", scope: "audio" },
   ] satisfies EndpointDoc[],
-  translation: [
-    { method: "POST", path: "/v1/translations", title: "Translate text", description: "Translates text between languages using open-source LibreTranslate API.", auth: "client", scope: "translation" },
-  ] satisfies EndpointDoc[],
-  search: [
-    { method: "POST", path: "/v1/search", title: "Google Search", description: "Performs web search queries with Serper API and returns organic search results.", auth: "client", scope: "search" },
+  moderation: [
+    { method: "GET", path: "/v1/models?type=moderation", title: "Discover moderation models", description: "Lists the Sightengine text moderation model this key may use. It appears only while a Sightengine slot with an API user is healthy.", auth: "client", scope: "moderation" },
+    { method: "POST", path: "/v1/moderations", title: "Check text", description: "Checks one text or up to 16 texts against twelve rule categories with Sightengine. Each result reports flagged, a boolean per category, and the matched words with their character positions.", auth: "client", scope: "moderation" },
   ] satisfies EndpointDoc[],
   extract: [
-    { method: "POST", path: "/v1/extract", title: "Extract webpage content", description: "Extracts clean LLM-ready text/markdown from any webpage URL using Jina Reader.", auth: "client", scope: "extract" },
-  ] satisfies EndpointDoc[],
-  video: [
-    { method: "POST", path: "/v1/video/generations", title: "Text to video", description: "Generates videos from text prompts using Kling AI model.", auth: "client", scope: "video" },
-  ] satisfies EndpointDoc[],
-  moderation: [
-    { method: "POST", path: "/v1/moderations", title: "Content moderation", description: "Checks text for profanity, personal data, and safety violations using Sightengine.", auth: "client", scope: "moderation" },
+    { method: "GET", path: "/v1/models?type=extract", title: "Discover extract models", description: "Lists the keyless Jina Reader model. It needs no Providers slot, so it is listed for any key with the extract scope.", auth: "client", scope: "extract" },
+    { method: "POST", path: "/v1/extract", title: "Read a public page", description: "Fetches one public http or https URL through Jina Reader and returns its main content as Markdown with the page title. Private and local addresses are refused.", auth: "client", scope: "extract" },
   ] satisfies EndpointDoc[],
 } as const;
 

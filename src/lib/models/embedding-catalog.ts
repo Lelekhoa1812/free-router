@@ -136,28 +136,6 @@ export const EMBEDDING_MODELS: EmbeddingModelProfile[] = [
     freeEvidence: "OpenRouter’s authenticated embeddings catalog reports zero prices; a real text call returned a 2048-dimensional vector. This endpoint is text-only in FreeRouter v1.",
     status: "ready",
   },
-  {
-    id: "openrouter/jinaai/jina-embeddings-v3:free",
-    provider: "openrouter",
-    upstream: "jinaai/jina-embeddings-v3:free",
-    label: "Jina Embeddings v3 (OpenRouter Free)",
-    dimensions: { minimum: 128, maximum: 1024, default: 1024 },
-    inputType: "optional",
-    maxInputTokens: 8192,
-    freeEvidence: "OpenRouter free tier high performance multilingual text embeddings model.",
-    status: "ready",
-  },
-  {
-    id: "openrouter/nomic-ai/nomic-embed-text-v1.5:free",
-    provider: "openrouter",
-    upstream: "nomic-ai/nomic-embed-text-v1.5:free",
-    label: "Nomic Embed Text v1.5 (OpenRouter Free)",
-    dimensions: { minimum: 64, maximum: 768, default: 768 },
-    inputType: "optional",
-    maxInputTokens: 8192,
-    freeEvidence: "OpenRouter free tier open-source embedding model with matryoshka dimension scaling.",
-    status: "ready",
-  },
 ];
 
 export const EMBEDDING_MODEL_BY_ID = new Map(EMBEDDING_MODELS.map((model) => [model.id, model]));

@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { decryptJson, encryptJson } from "@/lib/crypto";
 import { providers } from "@/lib/env";
 import { publicFieldSpecs } from "@/lib/providers/credential-fields";
+import { probeSightengineCredential } from "@/lib/providers/sightengine-moderation";
 
 export type ProviderId = (typeof providers)[number]["id"];
 export type ProviderCredential = { provider: ProviderId; label: string; slot: number; secret: string; fields: Record<string, string>; fingerprint: string };
@@ -136,6 +137,7 @@ export async function probeProviderCredential(provider: ProviderId, secret: stri
   if (provider === "chandra") return probeChandraPipeline(config.baseUrl, secret, fields);
   if (provider === "elevenlabs") return probeElevenLabsSubscription(config.baseUrl, secret);
   if (provider === "cloudflare") return probeCloudflareModels(config.baseUrl, secret, fields);
+  if (provider === "sightengine") return probeSightengineCredential(fields.apiUser ?? "", secret);
   const url = provider === "openrouter" ? "https://openrouter.ai/api/v1/key" : provider === "google" ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : provider === "fish" ? `${config.baseUrl}/apikey/self` : `${config.baseUrl}/models`;
   const headers: Record<string, string> = provider === "google" ? { "x-goog-api-key": secret } : { authorization: `Bearer ${secret}` };
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), cache: "no-store" });

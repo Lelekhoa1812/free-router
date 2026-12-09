@@ -31,6 +31,9 @@ export const env = {
     { id: "elevenlabs", label: "ElevenLabs", envPrefix: "ELEVENLABS_API_KEY_", baseUrl: "https://api.elevenlabs.io", count: 9 },
     { id: "apinex", label: "APInex", envPrefix: "APInex_API_KEY_", baseUrl: "https://api.apinex.bond/v1", count: 9 },
     { id: "cloudflare", label: "Cloudflare Workers AI", envPrefix: "CLOUDFLARE_API_KEY_", baseUrl: "https://api.cloudflare.com/client/v4", count: 9 },
+    { id: "sightengine", label: "Sightengine", envPrefix: "SIGHTENGINE_API_KEY_", baseUrl: "https://api.sightengine.com/1.0", count: 9 },
+    // Keyless: Reader is called without a key, so this provider has no slots.
+    { id: "jina", label: "Jina Reader", envPrefix: "JINA_READER_KEY_", baseUrl: "https://r.jina.ai", count: 0 },
   ] as const,
   jevKey: process.env.JEV_TYPESAFE_API_KEY,
   smtpHost: process.env.SMTP_HOST,

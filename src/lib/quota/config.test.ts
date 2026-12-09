@@ -23,7 +23,8 @@ describe("quota configuration", () => {
     const result = loadQuotaConfig();
     expect(result.valid).toBe(true);
     expect(result.config.mode).toBe("observe");
-    expect(result.config.groups).toHaveLength(14);
+    // Fourteen chat and audio providers plus Sightengine. Keyless Jina has no slots and therefore no group.
+    expect(result.config.groups).toHaveLength(15);
     for (const group of result.config.groups) {
       expect(group.slots).toHaveLength(9);
       expect(group.slots[0]).toBe(1);

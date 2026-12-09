@@ -5,10 +5,3 @@ export class AudioProviderError extends Error {
     this.name = "AudioProviderError";
   }
 }
-
-export class ProviderApiError extends Error {
-  constructor(readonly provider: string, readonly status: number, message: string) {
-    super(message);
-    this.name = "ProviderApiError";
-  }
-}

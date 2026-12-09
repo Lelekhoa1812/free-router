@@ -23,3 +23,16 @@ describe("Cloudflare Workers AI credential fields", () => {
     expect(result.fields).toEqual({});
   });
 });
+
+describe("Sightengine credential fields", () => {
+  it("asks for the API user that is sent with the secret, and accepts a trimmed value", () => {
+    expect(publicFieldSpecs("sightengine").map((spec) => spec.name)).toEqual(["apiUser"]);
+    expect(parseCredentialFields("sightengine", { apiUser: "  1234567 " })).toEqual({ fields: { apiUser: "1234567" } });
+  });
+
+  it("refuses an API user with spaces or a missing value", () => {
+    expect(parseCredentialFields("sightengine", { apiUser: "bad user" }).error).toContain("API user");
+    expect(parseCredentialFields("sightengine", {}).error).toContain("API user");
+  });
+});
+

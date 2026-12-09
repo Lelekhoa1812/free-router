@@ -107,3 +107,18 @@ export function buildOcrPlaygroundForm(file: File, model: string) {
   form.append("model", model);
   return form;
 }
+
+export function buildModerationPlaygroundBody(model: string, text: string, lang: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete moderation model; aliases are not supported.");
+  if (!text.trim()) throw new Error("Enter the text to moderate.");
+  if (text.length > 10_000) throw new Error("Text must be at most 10,000 characters.");
+  const body: { model: string; input: string; lang?: string } = { model, input: text };
+  if (lang.trim()) body.lang = lang.trim().toLowerCase();
+  return body;
+}
+
+export function buildExtractPlaygroundBody(model: string, url: string) {
+  if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete extract model; aliases are not supported.");
+  if (!url.trim()) throw new Error("Enter the public page URL to read.");
+  return { model, url: url.trim() };
+}

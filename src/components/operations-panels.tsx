@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, HardDrive, Image as ImageIcon, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, Globe, HardDrive, Image as ImageIcon, Layers3, Mic, Radio, RefreshCw, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
 const ATLAS_FREE_CAPACITY = 512 * MB;
@@ -130,7 +130,7 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr";
+type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr" | "moderation" | "extract";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
@@ -144,9 +144,11 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-audio" aria-selected={mode === "audio"} aria-controls="play-panel" className={mode === "audio" ? "active" : ""} onClick={() => setMode("audio")}><AudioLines size={14} /> Audio <span>Speech</span></button>
       <button type="button" role="tab" id="play-tab-images" aria-selected={mode === "images"} aria-controls="play-panel" className={mode === "images" ? "active" : ""} onClick={() => setMode("images")}><ImageIcon size={14} /> Images <span>FLUX</span></button>
       <button type="button" role="tab" id="play-tab-ocr" aria-selected={mode === "ocr"} aria-controls="play-panel" className={mode === "ocr" ? "active" : ""} onClick={() => setMode("ocr")}><FileText size={14} /> OCR <span>Pages</span></button>
+      <button type="button" role="tab" id="play-tab-moderation" aria-selected={mode === "moderation"} aria-controls="play-panel" className={mode === "moderation" ? "active" : ""} onClick={() => setMode("moderation")}><ShieldCheck size={14} /> Moderation <span>Text rules</span></button>
+      <button type="button" role="tab" id="play-tab-extract" aria-selected={mode === "extract"} aria-controls="play-panel" className={mode === "extract" ? "active" : ""} onClick={() => setMode("extract")}><Globe size={14} /> Extract <span>Web reader</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -498,6 +500,114 @@ function RerankPlayground({ onDone }: { onDone: (id: string) => void }) {
     <ServiceInspector title="Rerank inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
       {result && <div className="embedding-result-summary"><div><span>Results</span><b>{ranked.length}</b></div><div><span>Top score</span><b>{ranked[0] ? ranked[0].relevance_score.toFixed(3) : "—"}</b></div><div><span>Prompt tokens</span><b>{result.usage?.total_tokens ?? "—"}</b></div></div>}
       {ranked.length > 0 && <ol className="rerank-results" aria-label="Ranked passages">{ranked.map((row, rank) => <li key={`${row.index}-${rank}`}><span className="rerank-rank">#{rank + 1}</span><span className="rerank-score">{row.relevance_score.toFixed(3)}</span><span className="rerank-text">{row.document?.text ?? `Passage ${row.index + 1}`}</span><small>Input {row.index + 1}</small></li>)}</ol>}
+    </ServiceInspector>
+  </div>;
+}
+
+function ModerationPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/moderation/models");
+  const [model, setModel] = useState("");
+  const [text, setText] = useState("This is a test message. Please read the notes at https://example.com before replying.");
+  const [lang, setLang] = useState("en");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to check");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Checking the text with the selected model…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload = buildModerationPlaygroundBody(model, text, lang);
+      const response = await fetch("/api/admin/playground/moderation", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Moderation request failed (${response.status})`);
+      setResult({ ...data, durationMs: Date.now() - started, provider: "sightengine" });
+      setPhase("Check completed"); onDone(data?.request_id || "moderation-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Moderation request failed."); setPhase("Check failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const verdict = result?.results?.[0] as { flagged: boolean; categories: Record<string, boolean>; matches: Record<string, Array<{ type?: string; intensity?: string; match?: string; start?: number; end?: number }>> } | undefined;
+  const hitCategories = verdict ? Object.entries(verdict.categories).filter(([, hit]) => hit).map(([name]) => name) : [];
+  const summary = result ? JSON.stringify({ object: result.object, model: result.model, results: result.results, usage: result.usage }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Moderation playground">
+    <section className="play-composer" aria-label="Moderation request composer">
+      <PlaygroundHeader kicker="TEXT MODERATION" title="Check text against rule categories" description="The text is checked once by the selected rule model. Each match names its category, the matched words and where they sit in the text." status="Non-streaming API" />
+      <label className="play-control embedding-model-control">Moderation model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading moderation models…" : "Select a moderation model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      {!loading && !models.length && <div className="playground-empty-models"><ShieldCheck size={18}/><b>No moderation models are enabled</b><span>Add a Sightengine API user and secret on the Providers page. The model is listed once it passes its live probe.</span></div>}
+      <label className="play-control prompt-control">Text <span className="optional-label">{text.length.toLocaleString()} of 10,000 characters</span><textarea className="field prompt-area embedding-input" value={text} maxLength={10000} onChange={(event) => setText(event.target.value)} disabled={busy} /></label>
+      <label className="play-control">Language codes <span className="optional-label">ISO 639-1, comma-separated, up to five</span><input className="field" value={lang} placeholder="en" onChange={(event) => setLang(event.target.value)} disabled={busy} /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends one text to the selected model. Each check counts as one Sightengine operation.<small>{modelsError ? "Model list may be stale" : `${models.length} moderation model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !text.trim()}><ShieldCheck size={15} /> Check text</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Moderation inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {verdict && <div className="embedding-result-summary"><div><span>Flagged</span><b>{verdict.flagged ? "Yes" : "No"}</b></div><div><span>Categories hit</span><b>{hitCategories.length}</b></div><div><span>Operations</span><b>{result.usage?.operations ?? "—"}</b></div></div>}
+      {verdict && !verdict.flagged && <p className="muted">No rule category matched this text.</p>}
+      {hitCategories.length > 0 && <ul className="moderation-matches" aria-label="Matched categories">{hitCategories.map((category) => <li key={category}><b>{category}</b>{(verdict?.matches[category] ?? []).map((match, index) => <span key={index}>{match.match ?? match.type ?? "match"}{match.intensity ? ` · ${match.intensity}` : ""}{typeof match.start === "number" ? ` · characters ${match.start}–${match.end}` : ""}</span>)}</li>)}</ul>}
+    </ServiceInspector>
+  </div>;
+}
+
+function ExtractPlayground({ onDone }: { onDone: (id: string) => void }) {
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/extract/models");
+  const [model, setModel] = useState("");
+  const [url, setUrl] = useState("https://example.com");
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("Ready to read");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const elapsed = useRunClock(busy, startedAt);
+
+  useEffect(() => {
+    if (!model && models.length) setModel(models[0].id);
+  }, [models, model]);
+
+  async function run() {
+    if (busy || !model) return;
+    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Reading the page through the selected reader…"); setError(""); setResult(null);
+    const aborter = new AbortController(); abortRef.current = aborter;
+    try {
+      const payload = buildExtractPlaygroundBody(model, url);
+      const response = await fetch("/api/admin/playground/extract", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error?.message || `Extract request failed (${response.status})`);
+      setResult({ ...data, durationMs: Date.now() - started, provider: "jina" });
+      setPhase("Page read"); onDone(data?.request_id || "extract-playground");
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
+      else { setError(cause instanceof Error ? cause.message : "Extract request failed."); setPhase("Read failed"); }
+    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
+  }
+
+  const summary = result ? JSON.stringify({ object: result.object, model: result.model, url: result.url, final_url: result.final_url, title: result.title, truncated: result.truncated, content_characters: typeof result.content === "string" ? result.content.length : 0 }, null, 2) : "";
+  return <div className="playground-layout" aria-label="Extract playground">
+    <section className="play-composer" aria-label="Extract request composer">
+      <PlaygroundHeader kicker="WEB EXTRACT" title="Read a public page as Markdown" description="Reader fetches the public URL and returns its main content. No key is used, so the route is free and shares Reader's 20-requests-a-minute limit." status="Non-streaming API" />
+      <label className="play-control embedding-model-control">Extract model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading extract models…" : "Select an extract model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
+      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
+      <label className="play-control prompt-control">Public URL<input className="field" type="url" value={url} onChange={(event) => setUrl(event.target.value)} disabled={busy} placeholder="https://example.com" /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Only http and https URLs on public hosts are accepted. Private and local addresses are refused.<small>{modelsError ? "Model list may be stale" : `${models.length} extract model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !url.trim()}><Globe size={15} /> Read page</button>}</div>
+      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
+      {error && <div className="play-error" role="alert">{error}</div>}
+    </section>
+    <ServiceInspector title="Extract inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
+      {result && <div className="embedding-result-summary"><div><span>Title</span><b>{result.title || "—"}</b></div><div><span>Characters</span><b>{typeof result.content === "string" ? result.content.length.toLocaleString() : "—"}</b></div><div><span>Truncated</span><b>{result.truncated ? "Yes" : "No"}</b></div></div>}
+      {typeof result?.content === "string" && <div className="ocr-result"><MarkdownPreview content={result.content} /></div>}
     </ServiceInspector>
   </div>;
 }

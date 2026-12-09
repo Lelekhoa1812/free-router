@@ -64,4 +64,23 @@ describe("public endpoint reference inventory", () => {
     ]);
     expect(ENDPOINT_DOCS.audio.some(({ path }) => /fr-auto|fr-(?:fast|code|quality)/.test(path))).toBe(false);
   });
+
+  it("documents moderation and extract as scoped routes without aliases", () => {
+    expect(ENDPOINT_DOCS.moderation.map(({ method, path, scope }) => `${method} ${path} ${scope}`)).toEqual([
+      "GET /v1/models?type=moderation moderation",
+      "POST /v1/moderations moderation",
+    ]);
+    expect(ENDPOINT_DOCS.extract.map(({ method, path, scope }) => `${method} ${path} ${scope}`)).toEqual([
+      "GET /v1/models?type=extract extract",
+      "POST /v1/extract extract",
+    ]);
+    for (const endpoint of [...ENDPOINT_DOCS.moderation, ...ENDPOINT_DOCS.extract]) {
+      expect(endpoint.path).not.toMatch(/fr-auto|fr-(?:fast|code|quality)/);
+    }
+  });
+
+  it("documents no retired route family", () => {
+    const paths = Object.values(ENDPOINT_DOCS).flat().map(({ path }) => path);
+    expect(paths.some((path) => /translations|search|video|moderations\/ensemble/.test(path))).toBe(false);
+  });
 });

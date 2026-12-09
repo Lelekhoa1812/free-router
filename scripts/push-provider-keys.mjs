@@ -26,6 +26,28 @@ function providerConfig() {
   return { label: match[1], envPrefix: match[2], count: Number(match[3]) };
 }
 
+// Extra per-slot fields that live beside the secret, as <NAME>_<slot> in .env.
+const FIELD_ENV = {
+  sightengine: { apiUser: 'SIGHTENGINE_API_USER_' },
+};
+
+function fieldsFromEnv(fieldPrefixes, count) {
+  const bySlot = new Map();
+  if (!fieldPrefixes || !existsSync(envPath)) return bySlot;
+  for (const line of readFileSync(envPath, 'utf8').split('\n')) {
+    const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (!match) continue;
+    for (const [field, prefix] of Object.entries(fieldPrefixes)) {
+      if (!match[1].startsWith(prefix)) continue;
+      const slot = Number(match[1].slice(prefix.length));
+      const value = match[2].trim().replace(/^['"]|['"]$/g, '');
+      if (!value || slot < 1 || slot > count) continue;
+      bySlot.set(slot, { ...(bySlot.get(slot) ?? {}), [field]: value });
+    }
+  }
+  return bySlot;
+}
+
 function keysFromEnv({ envPrefix, count }) {
   if (!existsSync(envPath)) throw new Error('.env is missing.');
   const values = new Map();
@@ -147,7 +169,7 @@ async function signIn(cdp) {
   throw new Error('Sign-in timed out after 10 minutes.');
 }
 
-async function enterSlot(cdp, label, slot, secret) {
+async function enterSlot(cdp, label, slot, secret, fields = {}) {
   const existing = await cdp.evaluate(`!!document.querySelector(${JSON.stringify(`button[aria-label="Replace ${label} slot ${slot}"]`)})`);
   const openLabel = existing ? `Replace ${label} slot ${slot}` : `Add ${label} slot ${slot}`;
   const opened = await cdp.evaluate(`(() => {
@@ -161,6 +183,12 @@ async function enterSlot(cdp, label, slot, secret) {
   await cdp.send('Input.insertText', { text: secret });
   const typed = await cdp.evaluate(`document.querySelector('[role=dialog] input[name="secret"]').value.length`);
   if (typed !== secret.length) return `typed ${typed} of ${secret.length} characters`;
+  for (const [name, value] of Object.entries(fields)) {
+    await cdp.evaluate(`document.querySelector('[role=dialog] input[name="field_${name}"]').focus()`);
+    await cdp.send('Input.insertText', { text: value });
+    const fieldTyped = await cdp.evaluate(`document.querySelector('[role=dialog] input[name="field_${name}"]').value.length`);
+    if (fieldTyped !== value.length) return `typed ${fieldTyped} of ${value.length} characters into ${name}`;
+  }
   await cdp.evaluate(clickByText('Verify and save', "document.querySelector('[role=dialog]')"));
   const closed = await waitFor(cdp, `!document.querySelector('[role=dialog]') || !!document.querySelector('[role=dialog] .error-text')`, 30000);
   if (!closed) return 'save did not finish';
@@ -193,8 +221,16 @@ async function main() {
     await cdp.evaluate(clickByText('Providers'));
     await waitFor(cdp, `document.querySelectorAll('.provider-key-row').length > 0`);
 
+    const fieldsBySlot = fieldsFromEnv(FIELD_ENV[provider.id], provider.count);
+    const requiredFields = Object.keys(FIELD_ENV[provider.id] ?? {});
     for (const [slot, secret] of keys) {
-      const problem = await enterSlot(cdp, provider.label, slot, secret);
+      const fields = fieldsBySlot.get(slot) ?? {};
+      const missing = requiredFields.filter((name) => !fields[name]);
+      if (missing.length) {
+        console.log(`slot ${String(slot).padStart(2, '0')}: skipped (set ${missing.map((name) => `${FIELD_ENV[provider.id][name]}${slot}`).join(', ')} in .env)`);
+        continue;
+      }
+      const problem = await enterSlot(cdp, provider.label, slot, secret, fields);
       const health = problem ? null : await waitFor(cdp, `(() => {
         const b = [...document.querySelectorAll('button[aria-label]')].find((x) => x.getAttribute('aria-label') === ${JSON.stringify(`Retest ${provider.label} slot ${slot}`)} || x.getAttribute('aria-label') === ${JSON.stringify(`Replace ${provider.label} slot ${slot}`)});
         const row = b && b.closest('.provider-key-row');

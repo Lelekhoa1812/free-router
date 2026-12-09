@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, extractPlaygroundModels } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, extractPlaygroundModels } from "@/lib/playground";
 
 describe("playground request builders", () => {
   it("creates OpenAI Decisions and native System One request bodies", () => {
@@ -105,3 +105,20 @@ describe("OCR playground request builder", () => {
     expect(() => buildOcrPlaygroundForm(file, "fr-auto")).toThrow(/concrete OCR model/);
   });
 });
+
+describe("moderation and extract playground builders", () => {
+  it("builds one moderation body with the trimmed language and refuses aliases and empty text", () => {
+    expect(buildModerationPlaygroundBody("sightengine/text-rules", "hello", " EN ")).toEqual({ model: "sightengine/text-rules", input: "hello", lang: "en" });
+    expect(buildModerationPlaygroundBody("sightengine/text-rules", "hello", "")).toEqual({ model: "sightengine/text-rules", input: "hello" });
+    expect(() => buildModerationPlaygroundBody("fr-auto", "hello", "en")).toThrow(/aliases are not supported/);
+    expect(() => buildModerationPlaygroundBody("sightengine/text-rules", "   ", "en")).toThrow(/Enter the text/);
+    expect(() => buildModerationPlaygroundBody("sightengine/text-rules", "x".repeat(10_001), "en")).toThrow(/10,000/);
+  });
+
+  it("builds an extract body with the trimmed URL and refuses aliases and blank URLs", () => {
+    expect(buildExtractPlaygroundBody("jina/reader", "  https://example.com ")).toEqual({ model: "jina/reader", url: "https://example.com" });
+    expect(() => buildExtractPlaygroundBody("fr-fast", "https://example.com")).toThrow(/aliases are not supported/);
+    expect(() => buildExtractPlaygroundBody("jina/reader", " ")).toThrow(/Enter the public page URL/);
+  });
+});
+

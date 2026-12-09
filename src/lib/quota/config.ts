@@ -62,6 +62,8 @@ const PROVIDER_IDS = [
   "elevenlabs",
   "apinex",
   "cloudflare",
+  "sightengine",
+  "jina",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -188,6 +190,18 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
     // Workers AI meters free neurons per account per day, and returns quota errors that the dispatcher benches for an hour. No RPM window is published for these models.
     limits: {},
   },
+  sightengine: {
+    scope: "model",
+    timeZone: "UTC",
+    // Free plan: 2,000 operations a month, at most 500 a day and 1 request a second per account. The default shares one window across the slots, which is conservative; add per-slot groups in QUOTA_CONFIG_JSON when every slot is a separate account.
+    limits: { rpm: 60, rpd: 500 },
+  },
+  jina: {
+    scope: "model",
+    timeZone: "UTC",
+    // Keyless Reader calls share the gateway's IP-based limit of 20 requests a minute. Keys are never used because they bill tokens.
+    limits: { rpm: 20 },
+  },
 };
 
 const limitSchema = z
@@ -229,7 +243,7 @@ const configSchema = z
 export const QUOTA_EXEMPT_PROVIDERS: readonly string[] = ["fish", "chandra", "elevenlabs", "cloudflare"];
 
 function defaultGroups(): QuotaGroup[] {
-  return PROVIDER_IDS.filter((provider) => !QUOTA_EXEMPT_PROVIDERS.includes(provider)).map((provider) => ({
+  return PROVIDER_IDS.filter((provider) => !QUOTA_EXEMPT_PROVIDERS.includes(provider) && (PROVIDER_COUNT.get(provider) ?? 9) > 0).map((provider) => ({
     id: "default",
     provider,
     slots: Array.from({ length: PROVIDER_COUNT.get(provider) ?? 9 }, (_, index) => index + 1),

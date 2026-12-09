@@ -5,11 +5,12 @@ import { availablePublicEmbeddingModels } from "@/lib/models/embedding-availabil
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
 import { IMAGE_MODELS } from "@/lib/models/image-catalog";
 import { availablePublicDocumentModels, availablePublicRerankModels } from "@/lib/models/retrieval-availability";
+import { availablePublicExtractModels, availablePublicModerationModels } from "@/lib/models/service-availability";
 const noStore = { "cache-control": "no-store" };
 
 export async function GET(request: Request) {
   const type = new URL(request.url).searchParams.get("type");
-  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : ["chat", "responses", "embeddings"];
+  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : type === "moderation" ? "moderation" : type === "extract" ? "extract" : ["chat", "responses", "embeddings"];
   const auth = await authenticateClient(request, scope);
   if ("error" in auth) {
     const status = auth.error === "invalid_api_key" ? 401 : 403;
@@ -20,6 +21,15 @@ export async function GET(request: Request) {
     const now = Math.floor(Date.now() / 1000);
     const data = IMAGE_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
     return Response.json({ object: "list", data: data.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
+  }
+
+  if (type === "moderation" || type === "extract") {
+    try {
+      const models = type === "moderation" ? await availablePublicModerationModels() : availablePublicExtractModels();
+      return Response.json({ object: "list", data: models.filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
+    } catch {
+      return Response.json({ error: { message: "Model availability is temporarily unavailable", type: "server_error", code: "model_registry_unavailable" } }, { status: 503, headers: noStore });
+    }
   }
 
   if (type === "decision") {
