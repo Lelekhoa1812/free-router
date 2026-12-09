@@ -42,6 +42,8 @@ Slot counts are as of 9 December 2026.
 | Provider (`PUSH_PROVIDER`) | Variables per slot `n` = 1..9 | Where to get it | Filled | Unlocks |
 | --- | --- | --- | --- | --- |
 | Exa (`exa`) | `EXA_API_KEY_n` | dashboard.exa.ai, API keys | 6 of 9, live-tested 10 Dec; save to the Providers page after the redeploy | `exa/search` on `POST /v1/search` |
+| Tavily (`tavily`) | `TAVILY_API_KEY_n` | app.tavily.com, API keys (starts `tvly-`) | 0 of 9; slots added to `.env` 10 Dec | `tavily/search` on `POST /v1/search` |
+| Firecrawl (`firecrawl`) | `FIRECRAWL_API_KEY_n` | firecrawl.dev dashboard, API keys (starts `fc-`) | 0 of 9; slots added to `.env` 10 Dec | `firecrawl/search` on `POST /v1/search` |
 | Sightengine (`sightengine`) | `SIGHTENGINE_API_USER_n` and `SIGHTENGINE_API_KEY_n` (the api_secret) | dashboard.sightengine.com, API keys page | 0 of 9 | `sightengine/text-rules` on `POST /v1/moderations` |
 | Groq (`groq`) | `GROQ_API_KEY_n` | console.groq.com/keys | 6 of 9, live-tested and saved on the Providers page 10 Dec | `groq/openai/gpt-oss-120b` and `groq/openai/gpt-oss-20b` (`ready`) |
 | TokenHarbor (`tokenharbor`) | `TOKENHARBOR_API_KEY_n` (`thk_live_…`) | tokenharbor.ai dashboard | 0 of 9 | `tokenharbor/deepseek-v4.1-flash:free` (experimental until probed) |
@@ -60,6 +62,8 @@ Slot counts are as of 9 December 2026.
 ### Before you add a key: provider conditions
 
 - **Exa.** The Starter plan gives $10 a month, resets on the 1st and needs no card. An `auto` search costs about $0.007, so one slot covers roughly 1,400 searches a month. FreeRouter caps Exa at 45 searches a day for each quota group, which matches one account's $10 spread over a month; with the default single group that is 45 a day in total, so put each Exa account in its own group (see Quota groups). When a slot runs out of credit it is benched until the 1st.
+- **Tavily.** The Researcher (free) plan gives 1,000 credits a month with no card, and a basic search is one credit, so one account covers about 1,000 searches. The limit is 100 requests a minute per organisation, shared by every key, so extra keys from the same organisation add no rate headroom. When the credits are spent Tavily answers 432 or 433; the gateway benches the slot for 6 hours at a time because the reset date is not published. FreeRouter caps Tavily at 30 searches a day for each quota group; use one group per account (see Quota groups). Pay-as-you-go is an optional paid setting: leave it off.
+- **Firecrawl.** On Firecrawl's 2026 pricing and billing pages the Free plan is 1,000 credits a month, renewed monthly, no card, no pay-as-you-go (spent credits stop with 402). A search costs 2 credits per 10 results, so one account covers about 500 searches; the limit is 10 searches a minute and 2 concurrent per team. FreeRouter caps Firecrawl at 15 searches a day for each quota group. **Check your dashboard first:** if it shows a one-time credit grant instead of a monthly one, Firecrawl fails the free-only rule and its model must be set to `unavailable`. Page text is not offered because every page read costs a credit.
 - **Sightengine.** The Free plan is 2,000 operations a month, at most 500 a day and 1 request a second, with no card. It is for non-commercial use. Each moderation call is one operation.
 - **Groq.** The Free plan refills each minute and each day: the gpt-oss models get 30 RPM, 1,000 RPD, 8,000 TPM and 200,000 TPD. A payment method is only needed to upgrade to the paid Developer tier. Llama 3.3 70B and Llama 3.1 8B were shut down for free users on 16 August 2026.
 - **TokenHarbor.** Needs no card, and `:free` models never charge the wallet. Before calling them, turn on free models under **Data & privacy** in the TokenHarbor dashboard. TokenHarbor staff may read prompts sent to free routes. The limits are 60 RPM and 1,800 an hour, and the allowance is rolling over 7 days.
@@ -89,6 +93,8 @@ Each suite skips itself until its flag and the first slot are set. Run each comm
 | Provider | Command | What it costs |
 | --- | --- | --- |
 | Exa | `FREEROUTER_LIVE_EXA=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/exa-search.live.test.ts` | about $0.014 of slot 1's monthly $10 |
+| Tavily | `FREEROUTER_LIVE_TAVILY=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/tavily-search.live.test.ts` | keyless shape checks cost nothing; each configured slot spends 1 credit on the search and 0 on the usage check |
+| Firecrawl | `FREEROUTER_LIVE_FIRECRAWL=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/firecrawl-search.live.test.ts` | keyless shape checks draw on a per-IP daily allowance; each configured slot spends 2 credits |
 | Sightengine | `FREEROUTER_LIVE_SIGHTENGINE=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/sightengine-moderation.live.test.ts` | a few of the 2,000 monthly operations |
 | MyMemory | `FREEROUTER_LIVE_MYMEMORY=1 node --env-file=.env node_modules/vitest/vitest.mjs run src/lib/providers/mymemory-translate.live.test.ts` | under 1,100 of the 5,000 daily characters |
 | TokenHarbor | `pnpm smoke:tokenharbor` (or `node scripts/test-tokenharbor.mjs`) | free route |

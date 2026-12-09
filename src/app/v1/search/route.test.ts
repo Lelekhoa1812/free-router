@@ -39,6 +39,18 @@ describe("POST /v1/search", () => {
     expect(await response.json()).toMatchObject({ object: "search", model: "exa/search", data: [{ index: 0, url: "https://docs.rs/tokio", highlights: ["async"] }], usage: { cost_usd: 0.007, search_time_ms: 400 } });
   });
 
+  it("serves the named Tavily and Firecrawl models through the same route and reports credits", async () => {
+    mocks.dispatchSearch.mockResolvedValue({ ok: true, value: { ...value, costUsd: null, credits: 2 } });
+    for (const id of ["tavily/search", "firecrawl/search"]) {
+      const response = await POST(request({ model: id, query: "tokio" }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-freerouter-resolved-model")).toBe(id);
+      expect(mocks.authenticateClient).toHaveBeenLastCalledWith(expect.any(Request), "search", id);
+      expect(mocks.dispatchSearch.mock.calls.at(-1)![0].model.provider).toBe(id.split("/")[0]);
+      expect(await response.json()).toMatchObject({ model: id, usage: { cost_usd: null, credits: 2 } });
+    }
+  });
+
   it("refuses bad bodies before any provider call", async () => {
     expect((await POST(request({ query: "" }))).status).toBe(400);
     expect((await POST(request({ query: "q", num_results: 11 }))).status).toBe(400);

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ credentials: [] as any[], health: [] as any[] }));
 
-vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: async () => mocks.credentials }));
+vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: async (provider: string) => mocks.credentials.filter((credential) => credential.provider === provider) }));
 vi.mock("@/lib/db", () => ({ getDb: async () => ({ collection: () => ({ find: () => ({ toArray: async () => mocks.health }) }) }) }));
 vi.mock("@/lib/models/search-catalog", async () => {
   const actual = await vi.importActual<any>("@/lib/models/search-catalog");
@@ -32,5 +32,14 @@ describe("service discovery", () => {
     expect(await availablePublicSearchModels()).toHaveLength(1);
     mocks.credentials = [];
     expect(await availablePublicSearchModels()).toEqual([]);
+  });
+
+  it("lists each search model only while its own provider has a slot that can serve", async () => {
+    mocks.credentials = [slot(1), { ...slot(1), provider: "tavily", fingerprint: "t1" }, { ...slot(1), provider: "firecrawl", fingerprint: "f1" }];
+    expect((await availablePublicSearchModels()).map((model) => model.id).sort()).toEqual(["exa/search", "firecrawl/search", "tavily/search"]);
+    mocks.health = [{ fingerprint: "t1", authStatus: "invalid" }, { fingerprint: "f1", cooldownUntil: new Date(Date.now() + 86_400_000), lastErrorCode: "upstream_quota_exhausted" }];
+    expect((await availablePublicSearchModels()).map((model) => model.id)).toEqual(["exa/search"]);
+    mocks.credentials = [{ ...slot(1), provider: "tavily", fingerprint: "t2" }];
+    expect((await availablePublicSearchModels()).map((model) => model.id)).toEqual(["tavily/search"]);
   });
 });

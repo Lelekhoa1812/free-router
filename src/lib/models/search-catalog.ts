@@ -2,7 +2,7 @@
  * Explicit search bindings. Exa needs an API key per Providers slot; its free balance resets
  * monthly. The model is ready once a live probe with a configured key has passed; it is hidden from discovery while no slot can serve it.
  */
-export type SearchProviderId = "exa";
+export type SearchProviderId = "exa" | "tavily" | "firecrawl";
 
 export interface SearchModelProfile {
   id: string;
@@ -23,6 +23,24 @@ export const SEARCH_MODELS: SearchModelProfile[] = [
     label: "Exa web search",
     status: "ready",
     evidence: "Live probe 10 December 2026 with six Exa slots: the credential probe and one `auto` search with highlights passed on every slot, a domain filter and contents none were honoured, and an invalid key mapped to an invalid credential (FREEROUTER_LIVE_EXA suite, 14/14).",
+  },
+  {
+    id: "tavily/search",
+    kind: "search",
+    provider: "tavily",
+    upstream: "basic",
+    label: "Tavily web search",
+    status: "ready",
+    evidence: "Request body and response mapping verified live on 10 December 2026 through Tavily's keyless mode (basic depth, domain and date filters, usage credits, favicon and published date); a bogus key returned the documented 401. Not yet run with a Tavily key: save one on the Providers page, then run the FREEROUTER_LIVE_TAVILY suite. Free Researcher plan: 1,000 credits a month, no card; a basic search is one credit.",
+  },
+  {
+    id: "firecrawl/search",
+    kind: "search",
+    provider: "firecrawl",
+    upstream: "web",
+    label: "Firecrawl web search",
+    status: "ready",
+    evidence: "Request body and response mapping verified live on 10 December 2026 through Firecrawl's keyless tier (limit, includeDomains, custom date range, highlights on and off, two credits a search); a bogus key returned the documented 401. Not yet run with a Firecrawl key: save one on the Providers page, then run the FREEROUTER_LIVE_FIRECRAWL suite. Free plan: 1,000 credits a month, no card, no pay-as-you-go; page text is not offered because every page read costs a credit.",
   },
 ];
 

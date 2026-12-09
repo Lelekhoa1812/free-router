@@ -6,7 +6,7 @@ FreeRouter is a self-hosted, OpenAI-compatible gateway for free-tier models from
 
 This repository contains a runnable Next.js 16 gateway (Node.js 24, Fluid Compute) with:
 
-- **Provider integrations**: Google AI Studio, NVIDIA NIM, OpenRouter, Mistral AI, Matilda (Maincode), ZenMux, OrcaRouter, TokenHarbor, Groq, Novita AI, Hyperbolic, Inference.net, Azure OpenAI, APInex, Fish Audio, ElevenLabs, Chandra OCR (Datalab), Cloudflare Workers AI, Sightengine, Exa, and the keyless Jina Reader and MyMemory routes. Providers are kept only when their free tier recurs without a paid plan, card, prepaid credit or one-time trial. ZenMux, Novita AI, Hyperbolic, Inference.net and Azure OpenAI fail that rule: their code paths remain but their models are `unavailable`. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for each verdict and [model-key.md](model-key.md) for the keys to configure
+- **Provider integrations**: Google AI Studio, NVIDIA NIM, OpenRouter, Mistral AI, Matilda (Maincode), ZenMux, OrcaRouter, TokenHarbor, Groq, Novita AI, Hyperbolic, Inference.net, Azure OpenAI, APInex, Fish Audio, ElevenLabs, Chandra OCR (Datalab), Cloudflare Workers AI, Sightengine, Exa, Tavily, Firecrawl, and the keyless Jina Reader and MyMemory routes. Providers are kept only when their free tier recurs without a paid plan, card, prepaid credit or one-time trial. ZenMux, Novita AI, Hyperbolic, Inference.net and Azure OpenAI fail that rule: their code paths remain but their models are `unavailable`. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for each verdict and [model-key.md](model-key.md) for the keys to configure
 - **Model registry**: `src/lib/models/catalog.ts` with capability states (passed/failed/unknown/unsupported), readiness statuses (ready/experimental/unavailable/restricted), and dated probe evidence
 - **Chat Completions**: `/v1/chat/completions` with SSE streaming and JSON responses, tool calls, strict JSON Schema validation, vision, reasoning effort, and alias routing (`fr-fast`, `fr-code`, `fr-quality`, `fr-vision`, `fr-auto`)
 - **Responses API**: `/v1/responses` with stored state (encrypted, 24-hour expiry), streaming, retrieval, deletion, and input-item listing
@@ -79,7 +79,7 @@ The gateway exposes:
 - `POST /v1/images/generations` — Cloudflare Workers AI FLUX models (`images` scope)
 - `POST /v1/extract` — keyless Jina Reader, public URL to Markdown (`extract` scope)
 - `POST /v1/translations` — MyMemory translation (`translation` scope)
-- `POST /v1/search` — Exa web search (`search` scope)
+- `POST /v1/search` — web search with Exa, Tavily or Firecrawl, chosen by `model` (`search` scope)
 - `POST /v1/moderations` — Sightengine rule-based text moderation (`moderation` scope; gated until its live probe passes, see [docs/SIGHTENGINE.md](docs/SIGHTENGINE.md))
 
 Request and response contracts for every route are in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).

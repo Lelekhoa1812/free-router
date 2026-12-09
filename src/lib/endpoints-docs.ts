@@ -57,8 +57,8 @@ export const ENDPOINT_DOCS = {
     { method: "POST", path: "/v1/translations", title: "Translate text", description: "Translates one text or up to eight texts of at most 500 characters each from a source to a target language with MyMemory. The free quota is shared across the gateway and resets daily.", auth: "client", scope: "translation" },
   ] satisfies EndpointDoc[],
   search: [
-    { method: "GET", path: "/v1/models?type=search", title: "Discover search models", description: "Lists the Exa search model this key may use. It appears only while an Exa slot is healthy.", auth: "client", scope: "search" },
-    { method: "POST", path: "/v1/search", title: "Search the web", description: "Runs one web search with Exa and returns up to ten results with titles, URLs, dates and, on request, highlights or page text.", auth: "client", scope: "search" },
+    { method: "GET", path: "/v1/models?type=search", title: "Discover search models", description: "Lists the search models this key may use (Exa, Tavily, Firecrawl). Each appears only while a slot of its provider can serve.", auth: "client", scope: "search" },
+    { method: "POST", path: "/v1/search", title: "Search the web", description: "Runs one web search with the model you name (exa/search, tavily/search or firecrawl/search) and returns up to ten results with titles, URLs, dates where the provider has them and, on request, highlights or page text.", auth: "client", scope: "search" },
   ] satisfies EndpointDoc[],
 } as const;
 

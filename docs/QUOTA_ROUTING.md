@@ -61,6 +61,7 @@ A group is a quota boundary, not a UI label. Put keys that share a real provider
 
 - **Google AI Studio** quotas apply per project. Keys from different projects belong in different groups. Do not mix projects in one group merely to make the dashboard look simpler.
 - **OpenRouter free models** have an account-wide free-model daily request limit. Its default `group` scope therefore has one counter for all free models; configuring per-model `models` entries does not create separate upstream limits.
+- **Exa, Tavily and Firecrawl** limits are per account and monthly. Exa's $10 a month (about 1,400 searches), Tavily's 1,000 credits (about 1,000 searches) and Firecrawl's 1,000 credits (about 500 searches) are spread over the month as `rpd` 45, 30 and 15. Firecrawl also allows only 10 searches a minute per team, so its `rpm` is 8. Put each account in its own group when the keys belong to different accounts; keys from one account or organisation share one balance and, for Tavily and Firecrawl, one per-minute limit.
 - **NVIDIA NIM** does not publish a per-model contract in this repository. `rpm: 40` is a conservative local guard, not a provider entitlement.
 - **Matilda** has request-size limits rather than a documented free-tier daily quota. `rpm: 5` is a local safety guard.
 

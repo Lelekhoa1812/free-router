@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getProviderCredentials: vi.fn(),
   searchExa: vi.fn(),
+  searchTavily: vi.fn(),
+  searchFirecrawl: vi.fn(),
   checkAdmission: vi.fn(),
   releaseAdmission: vi.fn(),
   reserveQuota: vi.fn(),
@@ -14,6 +16,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: mocks.getProviderCredentials }));
 vi.mock("@/lib/providers/exa-search", async () => ({ ...await vi.importActual<any>("@/lib/providers/exa-search"), searchExa: mocks.searchExa }));
+vi.mock("@/lib/providers/tavily-search", async () => ({ ...await vi.importActual<any>("@/lib/providers/tavily-search"), searchTavily: mocks.searchTavily }));
+vi.mock("@/lib/providers/firecrawl-search", async () => ({ ...await vi.importActual<any>("@/lib/providers/firecrawl-search"), searchFirecrawl: mocks.searchFirecrawl }));
 vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getRedis: () => ({ incr: async () => 0 }) }));
 vi.mock("@/lib/quota/ledger", () => ({ reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }));
 vi.mock("@/lib/db", () => ({
@@ -29,6 +33,8 @@ vi.mock("@/lib/db", () => ({
 import { dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
 import { SearchProviderError, classifyExaError } from "@/lib/providers/exa-search";
+import { classifyTavilyError } from "@/lib/providers/tavily-search";
+import { classifyFirecrawlError } from "@/lib/providers/firecrawl-search";
 
 const model = { ...SEARCH_MODEL_BY_ID.get("exa/search")!, status: "ready" as const };
 const slot = (n: number) => ({ provider: "exa", slot: n, label: `s${n}`, fingerprint: `fp${n}`, secret: `key${n}`, fields: {} });
@@ -148,7 +154,64 @@ describe("Exa search dispatch", () => {
     expect(searchPayload(model, ok)).toEqual({
       object: "search", model: "exa/search",
       data: [{ index: 0, title: "T", url: "https://a.example/", published_date: null, author: null, favicon: null, highlights: ["h"] }],
-      usage: { cost_usd: 0.007, search_time_ms: 500 },
+      usage: { cost_usd: 0.007, credits: null, search_time_ms: 500 },
     });
+    expect(searchPayload({ ...model, id: "tavily/search", provider: "tavily" }, { ...ok, costUsd: null, credits: 1 }).usage).toEqual({ cost_usd: null, credits: 1, search_time_ms: 500 });
+  });
+});
+
+describe("Tavily and Firecrawl dispatch", () => {
+  const tavily = { ...SEARCH_MODEL_BY_ID.get("tavily/search")!, status: "ready" as const };
+  const firecrawl = { ...SEARCH_MODEL_BY_ID.get("firecrawl/search")!, status: "ready" as const };
+  const tslot = (provider: string, n: number) => ({ provider, slot: n, label: `s${n}`, fingerprint: `${provider}${n}`, secret: `key${n}`, fields: {} });
+  const credits = { requestId: "r", results: [{ title: "T", url: "https://a.example/", publishedDate: null, author: null, favicon: null, highlights: ["h"] }], costUsd: null, credits: 1, searchTimeMs: null };
+  const go = (model: typeof tavily, contents: "none" | "highlights" | "text" = "highlights") => dispatchSearch({ requestId: "fr_t", clientId: "k1", model, request: { model: model.id, query: "q", numResults: 3, contents } });
+
+  it("loads the model's own provider slots, tags the request record with it and settles one request", async () => {
+    mocks.getProviderCredentials.mockResolvedValue([tslot("tavily", 1)]);
+    mocks.searchTavily.mockResolvedValue(credits);
+    const result = await go(tavily);
+    expect(result.ok).toBe(true);
+    expect(mocks.getProviderCredentials).toHaveBeenCalledWith("tavily");
+    expect(mocks.searchTavily.mock.calls[0][0].apiKey).toBe("key1");
+    expect(mocks.checkAdmission.mock.calls.some((call) => call[0].includes("provider:tavily:account:1"))).toBe(true);
+    expect(mocks.inserts[0]).toMatchObject({ provider: "tavily", protocol: "search", model: "tavily/search" });
+    expect(mocks.updates.some((entry) => entry.filter.provider === "tavily" && entry.update.$set.authStatus === "healthy")).toBe(true);
+  });
+
+  it("benches a Tavily slot whose plan is spent, then answers every-slot-spent with a Tavily-named 429", async () => {
+    mocks.getProviderCredentials.mockResolvedValue([tslot("tavily", 1)]);
+    mocks.searchTavily.mockRejectedValue(classifyTavilyError(432));
+    const result = await go(tavily);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(429);
+      const body = await result.response.json();
+      expect(body.error.code).toBe("provider_quota_exhausted");
+      expect(body.error.message).toContain("Tavily");
+    }
+    expect(mocks.updates.some((entry) => entry.filter.provider === "tavily" && entry.update.$set.cooldownUntil)).toBe(true);
+  });
+
+  it("refuses Firecrawl page text before any slot, admission or quota is touched", async () => {
+    mocks.getProviderCredentials.mockResolvedValue([tslot("firecrawl", 1)]);
+    const result = await go(firecrawl, "text");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(400);
+      expect((await result.response.json()).error).toMatchObject({ code: "unsupported_parameter", param: "contents" });
+    }
+    expect(mocks.getProviderCredentials).not.toHaveBeenCalled();
+    expect(mocks.reserveQuota).not.toHaveBeenCalled();
+    expect(mocks.searchFirecrawl).not.toHaveBeenCalled();
+  });
+
+  it("fails over between Firecrawl slots and keeps its tighter per-slot admission limits", async () => {
+    mocks.getProviderCredentials.mockResolvedValue([tslot("firecrawl", 1), tslot("firecrawl", 2)]);
+    mocks.searchFirecrawl.mockRejectedValueOnce(classifyFirecrawlError(402)).mockResolvedValueOnce(credits);
+    const result = await go(firecrawl);
+    expect(result.ok).toBe(true);
+    expect(mocks.searchFirecrawl).toHaveBeenCalledTimes(2);
+    expect(mocks.checkAdmission.mock.calls.some((call) => call[2]?.providerPerMinute === 8)).toBe(true);
   });
 });

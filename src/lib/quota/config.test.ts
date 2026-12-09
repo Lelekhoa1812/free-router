@@ -24,12 +24,14 @@ describe("quota configuration", () => {
     expect(result.valid).toBe(true);
     expect(result.config.mode).toBe("observe");
     // Fourteen chat and audio providers plus Sightengine and Exa. Keyless Jina and MyMemory have no slots and therefore no group.
-    expect(result.config.groups).toHaveLength(16);
-    expect(result.config.groups.map((group) => group.provider)).toEqual(expect.arrayContaining(["sightengine", "exa"]));
+    expect(result.config.groups).toHaveLength(18);
+    expect(result.config.groups.map((group) => group.provider)).toEqual(expect.arrayContaining(["sightengine", "exa", "tavily", "firecrawl"]));
     expect(result.config.groups.map((group) => group.provider)).not.toEqual(expect.arrayContaining(["jina"]));
     expect(result.config.groups.map((group) => group.provider)).not.toEqual(expect.arrayContaining(["mymemory"]));
     expect(result.config.providers.mymemory.limits).toEqual({ rpm: 30, tpd: 5_000 });
     expect(result.config.providers.exa.limits).toEqual({ rpm: 60, rpd: 45 });
+    expect(result.config.providers.tavily.limits).toEqual({ rpm: 60, rpd: 30 });
+    expect(result.config.providers.firecrawl.limits).toEqual({ rpm: 8, rpd: 15 });
     for (const group of result.config.groups) {
       expect(group.slots).toHaveLength(9);
       expect(group.slots[0]).toBe(1);

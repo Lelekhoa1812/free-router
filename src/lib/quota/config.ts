@@ -66,6 +66,8 @@ const PROVIDER_IDS = [
   "jina",
   "mymemory",
   "exa",
+  "tavily",
+  "firecrawl",
 ] as const satisfies readonly Provider[];
 
 const PROVIDER_COUNT = new Map(providers.map((provider) => [provider.id, provider.count]));
@@ -223,6 +225,22 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
     // Exa allows 10 searches a second per team; 60 a minute is a conservative gateway window. The default shares one window across
     // the slots; add per-slot groups in QUOTA_CONFIG_JSON when every slot is a separate Exa account.
     limits: { rpm: 60, rpd: 45 },
+  },
+  tavily: {
+    scope: "model",
+    timeZone: "UTC",
+    // Tavily's free Researcher plan grants 1,000 credits a month with no card; a basic search is one credit, so rpd 30 spreads
+    // that over 31 days. The plan allows 100 requests a minute per organisation, shared by every key, so 60 is a conservative window.
+    // The default shares one window across the slots; add per-slot groups in QUOTA_CONFIG_JSON when every slot is a separate account.
+    limits: { rpm: 60, rpd: 30 },
+  },
+  firecrawl: {
+    scope: "model",
+    timeZone: "UTC",
+    // Firecrawl's free plan grants 1,000 credits a month with no card and no pay-as-you-go; a search of at most ten results costs
+    // two credits, so one account covers 500 searches and rpd 15 spreads that over 31 days. The plan allows 10 searches a minute
+    // per team, so 8 leaves headroom. The default shares one window across the slots; use per-slot groups for separate accounts.
+    limits: { rpm: 8, rpd: 15 },
   },
 };
 

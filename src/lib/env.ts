@@ -39,6 +39,8 @@ export const env = {
     // Keyless: MyMemory's anonymous free quota needs no key. MYMEMORY_CONTACT_EMAIL (optional) raises it.
     { id: "mymemory", label: "MyMemory", envPrefix: "MYMEMORY_KEY_", baseUrl: "https://api.mymemory.translated.net", count: 0 },
     { id: "exa", label: "Exa", envPrefix: "EXA_API_KEY_", baseUrl: "https://api.exa.ai", count: 9 },
+    { id: "tavily", label: "Tavily", envPrefix: "TAVILY_API_KEY_", baseUrl: "https://api.tavily.com", count: 9 },
+    { id: "firecrawl", label: "Firecrawl", envPrefix: "FIRECRAWL_API_KEY_", baseUrl: "https://api.firecrawl.dev", count: 9 },
   ] as const,
   jevKey: process.env.JEV_TYPESAFE_API_KEY,
   smtpHost: process.env.SMTP_HOST,

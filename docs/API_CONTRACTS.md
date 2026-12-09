@@ -216,9 +216,9 @@ Live evidence (9 December 2026, keyless, no `de`): `en`→`fr` returned "Bonjour
 
 ## Web search
 
-`POST /v1/search` requires the `search` scope. The body is `{ "query": "…", "model"?: "exa/search", "num_results"?: 1–10, "include_domains"?: […], "exclude_domains"?: […], "start_published_date"?: "2026-01-31", "end_published_date"?: "…", "contents"?: "highlights" | "text" | "none" }`. `query` is at most 2,000 characters. `num_results` defaults to 5. `include_domains` and `exclude_domains` take up to 20 bare domains each (a leading `https://` is removed and the domain lower-cased), and only one of them may be sent. Dates are ISO 8601 and the start may not be after the end. `contents` defaults to `highlights`; `text` returns up to 4,000 characters of page text per result; `none` returns links only. The key is checked before the model.
+`POST /v1/search` requires the `search` scope. The body is `{ "query": "…", "model"?: "exa/search" | "tavily/search" | "firecrawl/search", "num_results"?: 1–10, "include_domains"?: […], "exclude_domains"?: […], "start_published_date"?: "2026-01-31", "end_published_date"?: "…", "contents"?: "highlights" | "text" | "none" }`. `query` is at most 2,000 characters. `num_results` defaults to 5. `include_domains` and `exclude_domains` take up to 20 bare domains each (a leading `https://` is removed and the domain lower-cased), and only one of them may be sent. Dates are ISO 8601 and the start may not be after the end. `contents` defaults to `highlights`; `text` returns up to 4,000 characters of page text per result (Exa and Tavily only); `none` returns links only. `model` defaults to `exa/search`. The key is checked before the model.
 
-The route calls Exa's `POST https://api.exa.ai/search` with `type: "auto"` and the slot's key in `x-api-key`. The response is `{ id, object: "search", model, data: [{ index, title, url, published_date, author, favicon, highlights? | text? }], usage: { cost_usd, search_time_ms } }`. Fields Exa does not know are `null`. Result URLs that are not http or https are dropped. `cost_usd` is Exa's own estimate, not an invoice. Exa's `auto` search returns no relevance score, so none is reported.
+The route calls Exa's `POST https://api.exa.ai/search` with `type: "auto"` and the slot's key in `x-api-key`. The response is `{ id, object: "search", model, data: [{ index, title, url, published_date, author, favicon, highlights? | text? }], usage: { cost_usd, credits, search_time_ms } }`. Fields the provider does not know are `null`. Result URLs that are not http or https are dropped. `cost_usd` is Exa's own estimate, not an invoice. Exa's `auto` search returns no relevance score, so none is reported. `credits` is the provider's own count for Tavily and Firecrawl (`null` for Exa), and `cost_usd` is `null` for those two.
 
 Routing: slots rotate across healthy Exa keys (`EXA_API_KEY_<n>`), with up to three attempts inside a 50-second deadline. Exa errors are `{ requestId, error, tag }`; FreeRouter decides by HTTP status first and the tag second, because the tag list is open-ended:
 
@@ -237,7 +237,29 @@ Other errors: `429 rate_limit_exceeded` when the key's or gateway's admission wi
 
 Exa's Starter plan gives each account $10 of credit a month, reset on the 1st, with no payment method; an `auto` search of up to 10 results costs about $0.007 and highlights and text cost nothing extra on `/search`, so one account covers about 1,400 searches a month. Quota defaults are 60 requests a minute and 45 a day, shared across slots unless `QUOTA_CONFIG_JSON` defines per-slot groups. A key is checked on the Providers page with `GET https://api.exa.ai/websets/v0/teams/me`, which has no listed price and proves the key is valid but not that its balance is above zero.
 
-Discovery is `GET /v1/models?type=search`. The model became `ready` after the 10 December 2026 live probes with six Exa slots; it is hidden from discovery, and the route returns `404 model_not_found` to an authenticated caller, whenever no Exa slot can serve it (none saved, or all paused, invalid or benched for spent credit). Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
+### Tavily and Firecrawl
+
+The same route serves `tavily/search` and `firecrawl/search`. Each model rotates only across the slots of its own provider (`TAVILY_API_KEY_<n>`, `FIRECRAWL_API_KEY_<n>`), with the same three attempts, 50-second deadline, health records and benching as Exa.
+
+| | `tavily/search` | `firecrawl/search` |
+| --- | --- | --- |
+| Upstream call | `POST https://api.tavily.com/search`, `Authorization: Bearer tvly-…`, `search_depth: "basic"` (one credit), `max_results` up to 10, `include_usage: true` | `POST https://api.firecrawl.dev/v2/search`, `Authorization: Bearer fc-…`, `sources: ["web"]`, `limit` up to 10 (two credits) |
+| Filters | `include_domains` or `exclude_domains`, `start_date` and `end_date` as `YYYY-MM-DD` | `includeDomains` or `excludeDomains`, dates as `tbs: "cdr:1,cd_min:MM/DD/YYYY,cd_max:MM/DD/YYYY"` |
+| `contents` | `highlights` returns the snippet (`content`); `text` returns `raw_content` capped at 4,000 characters; `none` links only | `highlights` returns the excerpt capped at 2,000 characters; `none` links only; `text` returns `400 unsupported_parameter` because every page read costs a credit |
+| Extra result fields | `published_date` (RFC 1123 upstream, returned as ISO 8601) and `favicon` | none: `published_date`, `author` and `favicon` are `null` |
+| Query limit | 2,000 characters (gateway) | 500 characters (`400 invalid_query` above that) |
+| Free plan | 1,000 credits a month, no card, 100 requests a minute per organisation; a basic search is one credit | 1,000 credits a month, no card, no pay-as-you-go, 10 searches a minute and 2 concurrent per team; a search is two credits |
+| Spent credits | 432, 433 or 402: slot benched 6 hours, then retried (the reset date is not published) | 402: slot benched 24 hours, then retried (a refused call costs nothing) |
+| Invalid key | 401 or 403: slot marked invalid | 401 or 403: slot marked invalid |
+| Other errors | 429 benched for Retry-After (10 s default); 5xx and 434 benched 30 s; 400 and 422 returned without failover | 429 benched for Retry-After (10 s default); 408 and 5xx benched 30 s; 400 returned without failover |
+| Key check (no credit) | `GET https://api.tavily.com/usage` (10 a 10 minutes) | `GET https://api.firecrawl.dev/v2/team/credit-usage`, which keyless mode refuses, so 200 proves a real key |
+| Gateway quota defaults | 60 requests a minute, 30 a day | 8 requests a minute, 15 a day |
+
+Both providers also offer a keyless tier. The gateway never uses it in production and never sends a placeholder token: a missing or invalid key is a 401. Only the opt-in live tests use the keyless tiers, to prove request and response shapes before a key exists.
+
+Live evidence (10 December 2026, keyless tiers, no key configured): Tavily accepted the gateway's body with domain and date filters and returned `usage.credits` 1; Firecrawl accepted `limit`, `includeDomains`, `highlights` on and off and a date range with a start only, an end only and both, reporting `creditsUsed` 2; both answered a made-up key with 401. A saved key, and the 402, 432, 433 and 429 answers, have not been observed live; their handling comes from the providers' documentation. Run `FREEROUTER_LIVE_TAVILY=1` and `FREEROUTER_LIVE_FIRECRAWL=1` (see `model-key.md`) once a key is saved.
+
+Discovery is `GET /v1/models?type=search`. The Exa model became `ready` after the 10 December 2026 live probes with six Exa slots; each search model is hidden from discovery, and the route returns `404 model_not_found` to an authenticated caller, whenever no slot of its provider can serve it (none saved, or all paused, invalid or benched for spent credit). Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
 
 ## Retired routes
 

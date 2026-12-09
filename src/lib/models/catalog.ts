@@ -1,4 +1,4 @@
-export type Provider = "google" | "nvidia" | "openrouter" | "matilda" | "zenmux" | "orcarouter" | "mistral" | "tokenharbor" | "groq" | "novita" | "hyperbolic" | "inference" | "azure" | "fish" | "chandra" | "elevenlabs" | "apinex" | "cloudflare" | "sightengine" | "jina" | "mymemory" | "exa";
+export type Provider = "google" | "nvidia" | "openrouter" | "matilda" | "zenmux" | "orcarouter" | "mistral" | "tokenharbor" | "groq" | "novita" | "hyperbolic" | "inference" | "azure" | "fish" | "chandra" | "elevenlabs" | "apinex" | "cloudflare" | "sightengine" | "jina" | "mymemory" | "exa" | "tavily" | "firecrawl";
 export type CapabilityState = "passed" | "failed" | "unknown" | "unsupported";
 export interface ModelProfile {
   id: string; provider: Provider; upstream: string; label: string; context: number | null; maxOutput: number | null;

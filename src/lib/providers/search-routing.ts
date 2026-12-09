@@ -88,7 +88,7 @@ export function searchPayload(model: SearchModelProfile, value: SearchResponse) 
       ...(result.text !== undefined ? { text: result.text } : {}),
       ...(result.highlights !== undefined ? { highlights: result.highlights } : {}),
     })),
-    usage: { cost_usd: value.costUsd, search_time_ms: value.searchTimeMs },
+    usage: { cost_usd: value.costUsd, credits: value.credits ?? null, search_time_ms: value.searchTimeMs },
   };
 }
 
@@ -108,6 +108,8 @@ export async function dispatchSearch(input: {
   const { requestId, clientId, model, request } = input;
   const adapter = SEARCH_ADAPTERS[model.provider];
   const startedAt = Date.now();
+  const refused = adapter.validate?.(request);
+  if (refused) return { ok: false, response: jsonError(refused.status, refused.message, refused.code, requestId, refused.param) };
   const deadlineAt = input.deadlineAt ?? startedAt + SEARCH_TOTAL_MS;
 
   let credentials: ProviderCredential[];

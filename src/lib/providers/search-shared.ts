@@ -17,8 +17,10 @@ export interface SearchResultItem {
 export interface SearchResponse {
   requestId?: string;
   results: SearchResultItem[];
-  /** Exa's own estimate in US dollars; not an invoice. */
+  /** The provider's own estimate in US dollars (Exa); not an invoice. Null when the provider bills in credits. */
   costUsd: number | null;
+  /** Credits the provider reports for this call (Tavily, Firecrawl). Null when it reports dollars or nothing. */
+  credits?: number | null;
   searchTimeMs: number | null;
 }
 
