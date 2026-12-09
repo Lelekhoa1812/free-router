@@ -59,10 +59,9 @@ The current catalog-ready concrete-model seed set is below. This inventory refle
 | Matilda (Maincode) | `matilda/matilda` |
 | Groq | `groq/llama-3.3-70b-versatile`, `groq/gpt-oss-120b`, `groq/gpt-oss-20b`, `groq/llama-3.1-8b-instant` |
 | Novita AI | `novita/apodex-1.1-mini` |
-| Hyperbolic | `hyperbolic/deepseek-v4.1-flash`, `hyperbolic/glm-5.3-flash`, `hyperbolic/qwen3.8-27b`, `hyperbolic/pixtral-12b` |
 | Azure OpenAI | `azure/gpt-4.1-mini`, `azure/gpt-5-mini`, `azure/o4-mini` |
 
-Models billed from a prepaid account balance (Inference.net and `novita/ling-3.1-flash`) are catalogued as `unavailable` and are excluded from every alias and from public discovery.
+Models billed from a prepaid account balance (Inference.net, Hyperbolic, and `novita/ling-3.1-flash`) are catalogued as `unavailable` and are excluded from every alias and from public discovery.
 
 On 3 November 2026, the obsolete/unavailable entries `google/gemini-2.5-flash`, `google/gemini-2.5-flash-lite`, `google/gemini-2.5-pro`, `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b`, `nvidia/moonshotai/kimi-k2.6`, `nvidia/nvidia/nemotron-nano-3-30b-a3b`, `nvidia/nvidia/nemotron-3-super-120b-a12b`, and both `openrouter/thinkingmachines/inkling*:free` variants were removed from the registry; the NIM Lightning entry was also removed from `fr-fast`. A regression test ensures none return to the registry or aliases accidentally.
 

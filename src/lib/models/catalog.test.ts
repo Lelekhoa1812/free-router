@@ -28,7 +28,7 @@ describe("model registry",()=>{
     expect(ALIASES["fr-code"]).not.toContain("mistral/ministral-14b-2512");
   });
   it("keeps account-balance models out of every alias and public discovery",()=>{
-    const balanceBilled=MODEL_CATALOG.filter(m=>m.provider==="inference"||m.id==="novita/ling-3.1-flash");
+    const balanceBilled=MODEL_CATALOG.filter(m=>m.provider==="inference"||m.provider==="hyperbolic"||m.id==="novita/ling-3.1-flash");
     expect(balanceBilled.length).toBeGreaterThan(0);
     for(const model of balanceBilled){
       expect(model.status,model.id).toBe("unavailable");

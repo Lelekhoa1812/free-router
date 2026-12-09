@@ -88,11 +88,11 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["novita","apodex-1.1-mini","Apodex 1.1 Mini",262144,32768,"passed","passed","passed","unsupported","fast","ready","Public Novita model list on 11 November 2026: $0 input and $0 output. T1 rate limits refill, but the official RPM/TPM matrix did not render."],
   ["novita","ling-3.1-flash","Ling 3.1 Flash",1000000,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: billed from the account balance ($0.30 input and $0.90 output per million tokens on 11 November 2026), so it is not a free route and is removed from every FreeRouter alias."],
   // Hyperbolic (Phone verify: 60 RPM, $1 credit)
-  ["hyperbolic","deepseek-v4.1-flash","DeepSeek V4.1 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","ready","Hyperbolic Free Tier, reviewed 11 November 2026: phone verification adds $1 and a 60 RPM limit. Per-token billing stops at a zero balance."],
-  ["hyperbolic","glm-5.3-flash","GLM 5.3 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","ready","Hyperbolic Free Tier, reviewed 11 November 2026: phone verification adds $1 and a 60 RPM limit. Per-token billing stops at a zero balance."],
-  ["hyperbolic","qwen3.8-27b","Qwen 3.8 27B",262144,32768,"passed","passed","passed","unsupported","fast","ready","Hyperbolic Free Tier, reviewed 11 November 2026: phone verification adds $1 and a 60 RPM limit. Per-token billing stops at a zero balance."],
-  ["hyperbolic","pixtral-12b","Pixtral 12B",131072,32768,"passed","passed","passed","passed","fast","ready","Hyperbolic Free Tier vision route, reviewed 11 November 2026: phone verification adds $1 and a 60 RPM limit. Per-token billing stops at a zero balance."],
-  ["hyperbolic","llama-3.1-405b-fp8","Llama 3.1 405B FP8",131072,32768,"passed","passed","passed","unsupported","slow","experimental","Hyperbolic Free Tier large route, reviewed 11 November 2026: phone verification adds $1 and a 60 RPM limit. Per-token billing stops at a zero balance."],
+  ["hyperbolic","deepseek-v4.1-flash","DeepSeek V4.1 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Hyperbolic is billed per token from account balance after $1 credit. Removed from every FreeRouter alias."],
+  ["hyperbolic","glm-5.3-flash","GLM 5.3 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Hyperbolic is billed per token from account balance after $1 credit. Removed from every FreeRouter alias."],
+  ["hyperbolic","qwen3.8-27b","Qwen 3.8 27B",262144,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Hyperbolic is billed per token from account balance after $1 credit. Removed from every FreeRouter alias."],
+  ["hyperbolic","pixtral-12b","Pixtral 12B",131072,32768,"passed","passed","passed","passed","fast","unavailable","Excluded: Hyperbolic is billed per token from account balance after $1 credit. Removed from every FreeRouter alias."],
+  ["hyperbolic","llama-3.1-405b-fp8","Llama 3.1 405B FP8",131072,32768,"passed","passed","passed","unsupported","slow","unavailable","Excluded: Hyperbolic is billed per token from account balance after $1 credit. Removed from every FreeRouter alias."],
   // Inference.net Pay as you go: 30 RPM and 1,000,000 included gateway requests.
   ["inference","gpt-6.1-sol","GPT-6.1 Sol",128000,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Inference.net Pay as you go bills tokens from the account balance. Removed from every FreeRouter alias."],
   ["inference","claude-opus-5.5","Claude Opus 5.5",200000,65536,"passed","passed","passed","passed","standard","unavailable","Excluded: Inference.net Pay as you go bills tokens from the account balance. Removed from every FreeRouter alias."],
@@ -127,7 +127,6 @@ export const ALIASES: Record<string, string[]> = {
     "groq/llama-3.1-8b-instant",
     "groq/gpt-oss-20b",
     "novita/apodex-1.1-mini",
-    "hyperbolic/qwen3.8-27b",
     "azure/gpt-4.1-mini",
     "azure/gpt-5-mini",
     "azure/o4-mini",
@@ -143,8 +142,6 @@ export const ALIASES: Record<string, string[]> = {
     "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     "google/gemini-3.5-flash-lite",
     "google/gemini-3.1-flash-lite",
-    "hyperbolic/deepseek-v4.1-flash",
-    "hyperbolic/glm-5.3-flash",
     "novita/apodex-1.1-mini",
     "nvidia/poolside/laguna-xs-2.1",
   ],
@@ -161,7 +158,6 @@ export const ALIASES: Record<string, string[]> = {
     "matilda/matilda",
     "groq/gpt-oss-120b",
     "groq/llama-3.3-70b-versatile",
-    "hyperbolic/llama-3.1-405b-fp8",
     "azure/gpt-4.1-mini",
   ],
   // Vision is restricted to bindings whose image request was explicitly verified.
@@ -172,7 +168,6 @@ export const ALIASES: Record<string, string[]> = {
     "google/gemini-3.1-flash-lite",
     "mistral/ministral-8b-2512",
     "mistral/ministral-14b-2512",
-    "hyperbolic/pixtral-12b",
   ],
 };
 
