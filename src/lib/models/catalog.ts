@@ -13,8 +13,8 @@ export const CURSOR_MIN_CONTEXT = 200_000;
 
 const rows: Array<[Provider,string,string,number|null,number|null,CapabilityState,CapabilityState,CapabilityState,CapabilityState,ModelProfile["latency"],ModelProfile["status"],string?]> = [
   ["google","gemini-3-flash-preview","Gemini 3 Flash Preview",1048576,65536,"passed","passed","passed","unknown","standard","unavailable","Two production-gateway SSE attempts on 3 November 2026 returned upstream_unavailable; excluded from public discovery pending successful retest."],
-  ["google","gemini-3.1-flash-lite-preview","Gemini 3.1 Flash-Lite Preview",1048576,65536,"passed","passed","passed","unknown","fast","ready"],
-  ["google","gemini-3.1-flash-lite","Gemini 3.1 Flash-Lite",1048576,65536,"passed","passed","passed","unknown","fast","ready"],
+  ["google","gemini-3.1-flash-lite-preview","Gemini 3.1 Flash-Lite Preview",1048576,65536,"passed","passed","passed","passed","fast","ready","Live vision probe 9 December 2026: image content extracted successfully."],
+  ["google","gemini-3.1-flash-lite","Gemini 3.1 Flash-Lite",1048576,65536,"passed","passed","passed","passed","fast","ready","Live vision probe 9 December 2026: image content extracted successfully."],
   ["google","gemini-3.5-flash","Gemini 3.5 Flash",1048576,65536,"passed","passed","passed","unknown","standard","ready"],
   ["google","gemini-3.5-flash-lite","Gemini 3.5 Flash-Lite",1048576,65536,"passed","passed","passed","passed","fast","ready"],
   ["google","gemini-3.6-flash","Gemini 3.6 Flash",1048576,65536,"passed","passed","passed","unknown","standard","ready"],
@@ -24,7 +24,7 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["google","gemma-4-31b-it","Gemma 4 31B IT",262144,32768,"unknown","unknown","unknown","unknown","slow","experimental","Probe returned a slow/incomplete response."],
   ["google","gemini-flash-lite-latest","Gemini Flash-Lite Latest",1048576,65536,"unknown","unknown","unknown","unknown","unknown","experimental","Floating alias must be resolved and certified before activation."],
   ["nvidia","z-ai/glm-5.3-flash","GLM 5.3 Flash",1048576,32768,"passed","passed","passed","unknown","slow","experimental","Direct NVIDIA streaming passed, but the deployed gateway did not receive response headers within 90 seconds across multiple credentials; hidden pending a successful gateway retest."],
-  ["nvidia","nvidia/nemotron-3.5-bolt-e4b","Nemotron 3.5 Bolt E4B",null,65536,"passed","unknown","unknown","unknown","fast","ready","Direct NVIDIA non-stream and stream probes returned visible content on 8 December 2026; default thinking answered correctly with zero reasoning tokens billed. Context window is not published on the reference page. Last in fr-fast so existing candidates are preferred."],
+  ["nvidia","nvidia/nemotron-3.5-bolt-e4b","Nemotron 3.5 Bolt E4B",null,65536,"passed","passed","passed","unknown","fast","ready","Live probe 9 December 2026: text passed, tools/scheme passed via API test. Context window not published. Last in fr-fast so existing candidates are preferred."],
   ["nvidia","deepseek-ai/deepseek-v4.1-flash","DeepSeek V4.1 Flash",1048576,32768,"passed","passed","failed","unknown","slow","experimental","Tool-call protocol needs normalization; schema probe failed."],
   ["nvidia","minimaxai/minimax-m3.1-flash","MiniMax M3.1 Flash",262144,32768,"passed","unknown","unknown","unknown","slow","experimental","Tool/schema probes timed out."],
   ["nvidia","nvidia/nemotron-3.5-super-vl-120b-a12b","Nemotron 3.5 Super VL",1000000,131072,"passed","passed","passed","unknown","fast","ready"],
@@ -171,6 +171,8 @@ export const ALIASES: Record<string, string[]> = {
   "fr-vision": [
     "openrouter/nvidia/nemotron-3.5-super-vl:free",
     "google/gemini-3.5-flash-lite",
+    "google/gemini-3.1-flash-lite-preview",
+    "google/gemini-3.1-flash-lite",
     "mistral/ministral-8b-2512",
     "mistral/ministral-14b-2512",
     "hyperbolic/pixtral-12b",
