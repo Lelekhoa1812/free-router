@@ -5,16 +5,49 @@ export type ExtractInvalid = { status: number; message: string; code: string; pa
 
 const EXTRACT_FIELDS = new Set(["model", "url"]);
 
-/** Rejects addresses a public reader has no business fetching, so a caller cannot probe the gateway's own network. */
-function isPrivateHostname(hostname: string) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
-  if (host.includes(":")) return host === "::1" || host === "::" || /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
-  const octets = host.split(".").map(Number);
-  if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-  const [a, b] = octets;
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+function privateIpv4(octets: number[]) {
+  const [a, b, c] = octets;
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+    || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0 && c === 0);
 }
+
+function parseIpv4(host: string) {
+  const octets = host.split(".").map(Number);
+  return octets.length === 4 && octets.every((part, index) => Number.isInteger(part) && part >= 0 && part <= 255 && host.split(".")[index] !== "") ? octets : null;
+}
+
+/** The IPv4 address carried inside an IPv4-mapped, IPv4-compatible or NAT64 IPv6 address, if any. */
+function embeddedIpv4(host: string) {
+  const match = /^(?:::ffff:|::|64:ff9b::)(?:([0-9a-f]{1,4}):([0-9a-f]{1,4})|(\d+\.\d+\.\d+\.\d+))$/.exec(host);
+  if (!match) return null;
+  if (match[3]) return parseIpv4(match[3]);
+  const high = parseInt(match[1], 16);
+  const low = parseInt(match[2], 16);
+  return [high >> 8, high & 255, low >> 8, low & 255];
+}
+
+/**
+ * Best-effort refusal of addresses a public reader has no business fetching. Reader, not the gateway,
+ * makes the fetch, and a public name can still resolve or redirect to a private address, so this is
+ * defence in depth rather than a network boundary.
+ */
+export function isPrivateHostname(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) return true;
+  if (host.includes(":")) {
+    const mapped = embeddedIpv4(host);
+    if (mapped) return privateIpv4(mapped);
+    return host === "::1" || host === "::" || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^ff/.test(host);
+  }
+  const octets = parseIpv4(host);
+  if (octets) return privateIpv4(octets);
+  return !host.includes(".");
+}
+
+/** Reader fetches ordinary web pages; other ports are refused so the route cannot be used to probe services. */
+const ALLOWED_PORTS = new Set(["", "80", "443", "8080", "8443"]);
 
 export function validateExtractUrl(value: unknown): { url?: string; error?: ExtractInvalid } {
   const invalid = (message: string, code: string): { error: ExtractInvalid } => ({ error: { status: 400, message, code, param: "url" } });
@@ -26,6 +59,7 @@ export function validateExtractUrl(value: unknown): { url?: string; error?: Extr
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return invalid("url must use http or https.", "invalid_url");
   if (parsed.username || parsed.password) return invalid("url must not contain credentials.", "invalid_url");
   if (isPrivateHostname(parsed.hostname)) return invalid("url must point to a public host.", "invalid_url");
+  if (!ALLOWED_PORTS.has(parsed.port)) return invalid("url must use a standard web port (80, 443, 8080 or 8443).", "invalid_url");
   return { url: parsed.toString() };
 }
 

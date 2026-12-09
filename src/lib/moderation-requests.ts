@@ -4,6 +4,9 @@ export const MODERATION_MAX_INPUTS = 16;
 export const MODERATION_MAX_CHARS = 10_000;
 const DEFAULT_LANG = "en";
 const LANG_PATTERN = /^[a-z]{2}(,[a-z]{2}){0,4}$/;
+/** The ISO 639-1 codes Sightengine's rule-based text model supports (https://sightengine.com/docs/text-moderation-rule-based). */
+export const MODERATION_LANGUAGES = ["en", "zh", "da", "nl", "fi", "fr", "de", "it", "ko", "no", "pl", "pt", "ro", "ru", "es", "sv", "tl", "tr"] as const;
+const SUPPORTED_LANGS = new Set<string>(MODERATION_LANGUAGES);
 
 export type ModerationInvalid = { status: number; message: string; code: string; param: string | null };
 
@@ -17,6 +20,10 @@ export function validateModerationBody(value: unknown): { inputs?: string[]; mod
   if (body.model !== undefined && typeof body.model !== "string") return invalid("model must be a string.", "invalid_request", "model");
   if (body.lang !== undefined && (typeof body.lang !== "string" || !LANG_PATTERN.test(body.lang))) {
     return invalid("lang must be one to five ISO 639-1 codes separated by commas, such as en or en,fr.", "invalid_language", "lang");
+  }
+  if (typeof body.lang === "string") {
+    const unsupported = body.lang.split(",").filter((code) => !SUPPORTED_LANGS.has(code));
+    if (unsupported.length) return invalid(`Unsupported language: ${unsupported.join(", ")}. Supported: ${MODERATION_LANGUAGES.join(", ")}.`, "invalid_language", "lang");
   }
   const raw = typeof body.input === "string" ? [body.input] : body.input;
   if (!Array.isArray(raw) || raw.length < 1) return invalid("input must be a non-empty string or a non-empty array of strings.", "invalid_input", "input");

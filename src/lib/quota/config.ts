@@ -193,8 +193,11 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
   sightengine: {
     scope: "model",
     timeZone: "UTC",
-    // Free plan: 2,000 operations a month, at most 500 a day and 1 request a second per account. The default shares one window across the slots, which is conservative; add per-slot groups in QUOTA_CONFIG_JSON when every slot is a separate account.
-    limits: { rpm: 60, rpd: 500 },
+    // Free plan: 2,000 operations a month, at most 500 a day and 1 request a second per account. Moderation reserves and settles
+    // Sightengine operations (one per 1,000 characters) as tokens, so tpd is the 500-operation daily cap. The ledger has no monthly
+    // window: the 2,000-a-month cap is enforced by Sightengine (usage_limit code 30), which benches the slot for a day.
+    // The default shares one window across the slots, which is conservative; add per-slot groups in QUOTA_CONFIG_JSON when every slot is a separate account.
+    limits: { rpm: 60, rpd: 500, tpd: 500 },
   },
   jina: {
     scope: "model",

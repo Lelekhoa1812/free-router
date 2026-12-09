@@ -46,7 +46,7 @@ export const ENDPOINT_DOCS = {
   ] satisfies EndpointDoc[],
   moderation: [
     { method: "GET", path: "/v1/models?type=moderation", title: "Discover moderation models", description: "Lists the Sightengine text moderation model this key may use. It appears only while a Sightengine slot with an API user is healthy.", auth: "client", scope: "moderation" },
-    { method: "POST", path: "/v1/moderations", title: "Check text", description: "Checks one text or up to 16 texts against twelve rule categories with Sightengine. Each result reports flagged, a boolean per category, and the matched words with their character positions.", auth: "client", scope: "moderation" },
+    { method: "POST", path: "/v1/moderations", title: "Check text", description: "Checks one text or up to 16 texts against twelve rule categories with Sightengine. Each result reports a boolean per category, the matched words with their character positions, and flagged, which only harm categories set.", auth: "client", scope: "moderation" },
   ] satisfies EndpointDoc[],
   extract: [
     { method: "GET", path: "/v1/models?type=extract", title: "Discover extract models", description: "Lists the keyless Jina Reader model. It needs no Providers slot, so it is listed for any key with the extract scope.", auth: "client", scope: "extract" },

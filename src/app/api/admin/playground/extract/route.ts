@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { EXTRACT_MODEL_BY_ID } from "@/lib/models/extract-catalog";
 import { validateExtractBody } from "@/lib/extract-requests";
-import { dispatchJinaExtract } from "@/lib/providers/extract-routing";
+import { EXTRACT_ATTEMPT_MS, dispatchJinaExtract, extractPayload } from "@/lib/providers/extract-routing";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -12,6 +12,7 @@ export async function POST(request: Request) {
   if (!await getAdminSession()) return jsonError(401, "Unauthorized", "unauthorized");
   if (!sameOrigin(request)) return jsonError(403, "Cross-origin request rejected", "cross_origin_request");
   const requestId = `fr_${randomUUID()}`;
+  const startedAt = Date.now();
   let parsed: unknown;
   try { parsed = await readJson(request); }
   catch (error) {
@@ -23,18 +24,13 @@ export async function POST(request: Request) {
   const model = EXTRACT_MODEL_BY_ID.get(validated.model!);
   if (!model || model.status !== "ready") return jsonError(404, "Extract model not found", "model_not_found", requestId, "model");
 
-  const result = await dispatchJinaExtract({ requestId, clientId: "admin-playground", url: validated.url! });
+  const result = await dispatchJinaExtract({ requestId, clientId: "admin-playground", url: validated.url!, signal: request.signal, deadlineAt: startedAt + EXTRACT_ATTEMPT_MS });
   if (!result.ok) return result.response;
   return Response.json({
     request_id: requestId,
     id: requestId,
     object: "extract",
     model: model.id,
-    url: result.page.url,
-    final_url: result.page.finalUrl,
-    title: result.page.title,
-    description: result.page.description,
-    content: result.page.content,
-    truncated: result.page.truncated,
+    ...extractPayload(result.page),
   }, { headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id } });
 }

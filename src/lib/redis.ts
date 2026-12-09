@@ -7,21 +7,36 @@ export function getRedis() {
   return instance;
 }
 function coordinationKeys(scopes:string[]) {
-  return ["fr:v1:leases:global", ...scopes.filter(s=>s.startsWith("client:")).map(s=>`fr:v1:leases:${s}`), ...scopes.filter(s=>s.startsWith("provider:")).map(s=>`fr:v1:leases:${s}`)];
+  return [...(scopes.includes("global")?["fr:v1:leases:global"]:[]), ...scopes.filter(s=>s.startsWith("client:")).map(s=>`fr:v1:leases:${s}`), ...scopes.filter(s=>s.startsWith("provider:")).map(s=>`fr:v1:leases:${s}`)];
 }
-export async function checkAdmission(scopes: string[], leaseId: string) {
+/**
+ * Per-call overrides for providers whose real limits differ from the defaults
+ * (5 calls a minute and one call in flight per provider account and binding).
+ */
+export interface AdmissionLimits { providerPerMinute?: number; bindingPerMinute?: number; providerConcurrency?: number }
+export function admissionLimits(scopes:string[], limits:AdmissionLimits={}) {
+  const rate=scopes.map(s=>s==="global"?60:s.startsWith("client:")?30:s.startsWith("provider:")?(limits.providerPerMinute??5):s.startsWith("binding:")?(limits.bindingPerMinute??5):5);
+  const concurrency=coordinationKeys(scopes).map(k=>k==="fr:v1:leases:global"?8:k.startsWith("fr:v1:leases:client:")?3:(limits.providerConcurrency??1));
+  return {rate,concurrency};
+}
+export async function checkAdmission(scopes: string[], leaseId: string, limits: AdmissionLimits = {}) {
   const redis=getRedis();const rateKeys=scopes.map(s=>`fr:v1:rate:${s}`);const leaseKeys=coordinationKeys(scopes);const keys=[...rateKeys,...leaseKeys];
   const script=`
-local now=tonumber(ARGV[1]);local lease=ARGV[2];local rn=tonumber(ARGV[3]);local cn=#KEYS-rn
+local now=tonumber(ARGV[1]);local lease=ARGV[2];local rn=tonumber(ARGV[3])
 for i=1,rn do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now-60000);if redis.call('ZCARD',KEYS[i])>=tonumber(ARGV[i+3]) then return {0,60} end end
-local limits={8,3,1}
-for i=rn+1,#KEYS do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now);if redis.call('ZCARD',KEYS[i])>=limits[i-rn] then return {0,2} end end
+for i=rn+1,#KEYS do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now);if redis.call('ZCARD',KEYS[i])>=tonumber(ARGV[i+3]) then return {0,2} end end
 for i=1,rn do redis.call('ZADD',KEYS[i],now,lease);redis.call('EXPIRE',KEYS[i],120) end
 for i=rn+1,#KEYS do redis.call('ZADD',KEYS[i],now+330000,lease);redis.call('EXPIRE',KEYS[i],360) end
 return {1,0}`;
-  const limits=scopes.map(s=>s==="global"?"60":s.startsWith("client:")?"30":"5");
-  const result=await redis.eval(script,keys,[String(Date.now()),leaseId,String(rateKeys.length),...limits]) as number[];
+  const {rate,concurrency}=admissionLimits(scopes,limits);
+  const result=await redis.eval(script,keys,[String(Date.now()),leaseId,String(rateKeys.length),...rate.map(String),...concurrency.map(String)]) as number[];
   return {allowed:Number(result[0])===1,retryAfter:Number(result[1]||1)};
+}
+/** Claims a per-key spacing window. Returns 0 when the caller may go now, or the milliseconds to wait. */
+export async function claimPace(key:string, intervalMs:number) {
+  const redis=getRedis();
+  const script="if redis.call('SET',KEYS[1],'1','NX','PX',ARGV[1]) then return 0 end;local t=redis.call('PTTL',KEYS[1]);if t<0 then return 1 end;return t";
+  return Math.max(0, Number(await redis.eval(script,[key],[String(intervalMs)])));
 }
 export async function releaseAdmission(scopes:string[],leaseId:string){const redis=getRedis();await Promise.all(coordinationKeys(scopes).map(k=>redis.zrem(k,leaseId)));}
 export async function useDailyBudget(id:string,limit:number){return useDailyBudgets([{id,limit}]);}

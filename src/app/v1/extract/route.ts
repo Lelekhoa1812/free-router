@@ -3,13 +3,14 @@ import { authenticateClient } from "@/lib/auth/client";
 import { jsonError, readJson } from "@/lib/http";
 import { EXTRACT_MODEL_BY_ID } from "@/lib/models/extract-catalog";
 import { validateExtractBody } from "@/lib/extract-requests";
-import { dispatchJinaExtract } from "@/lib/providers/extract-routing";
+import { EXTRACT_ATTEMPT_MS, dispatchJinaExtract, extractPayload } from "@/lib/providers/extract-routing";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const requestId = `fr_${randomUUID()}`;
+  const startedAt = Date.now();
   let parsed: unknown;
   try { parsed = await readJson(request); }
   catch (error) {
@@ -22,25 +23,20 @@ export async function POST(request: Request) {
   const validated = validateExtractBody(parsed);
   if (validated.error) return jsonError(validated.error.status, validated.error.message, validated.error.code, requestId, validated.error.param);
 
+  const auth = await authenticateClient(request, "extract", validated.model!);
+  if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key." : "API key cannot access this request.", auth.error || "authentication_error", requestId);
+
   const model = EXTRACT_MODEL_BY_ID.get(validated.model!);
   if (!model || model.status !== "ready") return jsonError(404, "Extract model not found", "model_not_found", requestId, "model");
 
-  const auth = await authenticateClient(request, "extract", model.id);
-  if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key." : "API key cannot access this request.", auth.error || "authentication_error", requestId);
-
-  const result = await dispatchJinaExtract({ requestId, clientId: auth.key._id.toString(), url: validated.url! });
+  const result = await dispatchJinaExtract({ requestId, clientId: auth.key._id.toString(), url: validated.url!, signal: request.signal, deadlineAt: startedAt + EXTRACT_ATTEMPT_MS });
   if (!result.ok) return result.response;
 
   return Response.json({
     id: requestId,
     object: "extract",
     model: model.id,
-    url: result.page.url,
-    final_url: result.page.finalUrl,
-    title: result.page.title,
-    description: result.page.description,
-    content: result.page.content,
-    truncated: result.page.truncated,
+    ...extractPayload(result.page),
   }, {
     headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id },
   });

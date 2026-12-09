@@ -7,7 +7,7 @@ vi.mock("@/lib/models/moderation-catalog", () => {
   const model = { id: "sightengine/text-rules", kind: "moderation", provider: "sightengine", upstream: "rules", label: "Sightengine rule-based text moderation", status: "ready", evidence: "test" };
   return { MODERATION_MODELS: [model], MODERATION_MODEL_BY_ID: new Map([[model.id, model]]) };
 });
-vi.mock("@/lib/providers/moderation-routing", () => ({ dispatchSightengineModeration: mocks.dispatchSightengineModeration }));
+vi.mock("@/lib/providers/moderation-routing", async () => ({ ...await vi.importActual<any>("@/lib/providers/moderation-routing"), dispatchSightengineModeration: mocks.dispatchSightengineModeration }));
 
 import { POST } from "./route";
 

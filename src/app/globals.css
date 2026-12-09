@@ -209,3 +209,6 @@ tr:last-child td { border-bottom: none; }
 .provider-filter-count{color:var(--muted)}
 .image-result{display:grid;gap:10px;justify-items:start}
 .image-result img{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
+
+.markdown-image-placeholder{display:inline-block;padding:1px 6px;border:1px dashed var(--line);border-radius:5px;color:var(--muted);font-size:.9em}
+.endpoint-note-amber{border-color:#4a3b20;background:#241f15;color:#e4c580}.endpoint-note-amber svg{color:#f2bd65}

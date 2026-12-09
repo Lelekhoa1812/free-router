@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), dispatchSightengineModeration: vi.fn(), dispatchJinaExtract: vi.fn(), availablePublicModerationModels: vi.fn(), }));
 
 vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
-vi.mock("@/lib/providers/moderation-routing", () => ({ dispatchSightengineModeration: mocks.dispatchSightengineModeration }));
+vi.mock("@/lib/providers/moderation-routing", async () => ({ ...await vi.importActual<any>("@/lib/providers/moderation-routing"), dispatchSightengineModeration: mocks.dispatchSightengineModeration }));
 vi.mock("@/lib/models/moderation-catalog", () => {
   const model = { id: "sightengine/text-rules", kind: "moderation", provider: "sightengine", upstream: "rules", label: "Sightengine rule-based text moderation", status: "ready", evidence: "test" };
   return { MODERATION_MODELS: [model], MODERATION_MODEL_BY_ID: new Map([[model.id, model]]) };
 });
-vi.mock("@/lib/providers/extract-routing", () => ({ dispatchJinaExtract: mocks.dispatchJinaExtract }));
+vi.mock("@/lib/providers/extract-routing", async () => ({ ...await vi.importActual<any>("@/lib/providers/extract-routing"), dispatchJinaExtract: mocks.dispatchJinaExtract }));
 vi.mock("@/lib/models/service-availability", () => ({ availablePublicModerationModels: mocks.availablePublicModerationModels, availablePublicExtractModels: () => [{ id: "jina/reader", object: "model", created: 1, owned_by: "jina", name: "Jina Reader (keyless)" }] }));
 
 import { POST as moderationPost } from "./moderation/route";

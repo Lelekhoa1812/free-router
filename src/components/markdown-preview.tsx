@@ -70,9 +70,24 @@ const components: Components = {
   },
 };
 
-export function MarkdownPreview({ content }: { content: string }) {
-  return <div className="markdown-preview" aria-live="polite" aria-label="Formatted model response">
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={components} skipHtml>
+/**
+ * Third-party page content: images are not loaded (so the admin's browser makes no request to the page's
+ * hosts) and Mermaid blocks stay as code instead of being rendered to SVG.
+ */
+const untrustedComponents: Components = {
+  ...components,
+  pre({ children }) {
+    return <div className="markdown-code-frame"><pre>{children}</pre></div>;
+  },
+  img({ alt, src }) {
+    const label = alt ? `Image: ${alt}` : "Image";
+    return <span className="markdown-image-placeholder" title={typeof src === "string" ? src : undefined}>[{label}]</span>;
+  },
+};
+
+export function MarkdownPreview({ content, untrusted = false }: { content: string; untrusted?: boolean }) {
+  return <div className="markdown-preview" aria-live="polite" aria-label={untrusted ? "Formatted page content" : "Formatted model response"}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={untrusted ? untrustedComponents : components} skipHtml>
       {content}
     </ReactMarkdown>
   </div>;

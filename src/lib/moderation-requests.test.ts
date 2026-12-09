@@ -21,4 +21,10 @@ describe("moderation request validation", () => {
     expect(validateModerationBody({ input: "x", threshold: 0.5 })).toMatchObject({ error: { code: "unsupported_parameter", param: "threshold" } });
     expect(validateModerationBody(["x"])).toMatchObject({ error: { code: "invalid_request" } });
   });
+
+  it("refuses a well-formed language code Sightengine does not support", () => {
+    expect(validateModerationBody({ input: "hi", lang: "xx" })).toMatchObject({ error: { code: "invalid_language", param: "lang" } });
+    expect(validateModerationBody({ input: "hi", lang: "en,ja" })).toMatchObject({ error: { code: "invalid_language", message: expect.stringContaining("ja") } });
+    expect(validateModerationBody({ input: "hi", lang: "en,fr,de" })).toMatchObject({ lang: "en,fr,de" });
+  });
 });

@@ -150,23 +150,49 @@ Live checks on 9 December 2026 (slot 6 for the four live tests; all six configur
 
 ## Web extract
 
-`POST /v1/extract` requires the `extract` scope. The body is `{ "url": "https://…" }`, with an optional `model` that must be `jina/reader` (any other value returns `404 model_not_found`). The URL must be absolute, use http or https, carry no credentials and be at most 2,048 characters. Localhost, `.local`, `.internal`, loopback, private (10/8, 172.16/12, 192.168/16, 100.64/10), link-local and unspecified addresses are refused with `400 invalid_url` before any call.
+`POST /v1/extract` requires the `extract` scope. The body is `{ "url": "https://…" }`, with an optional `model` that must be `jina/reader` (any other value returns `404 model_not_found` to an authenticated caller; the key is checked first). The URL must be absolute, use http or https, carry no credentials, use port 80, 443, 8080 or 8443, and be at most 2,048 characters. Localhost and `.localhost`, `.local`, `.internal` and `.home.arpa` names, single-label names, loopback, private (10/8, 172.16/12, 192.168/16, 100.64/10), link-local, benchmarking (198.18/15), multicast and reserved addresses, including IPv4 written inside IPv6, are refused with `400 invalid_url` before any call. Reader, not the gateway, fetches the page, and a public name can still resolve or redirect to a private address, so this check is defence in depth rather than a network boundary.
 
-Reader is called without a key. A key bills tokens, so FreeRouter never sends one. Reader allows 20 requests a minute for keyless calls, and the limit is shared across the gateway: quota is keyed to `jina/reader` with a 20 RPM window, and a Reader 429 returns `429` with the upstream `Retry-After`. The response is `{ id, object: "extract", model, url, final_url, title, description, content, truncated }`, where `content` is Markdown. Content longer than 1,000,000 characters is cut and marked `truncated: true`. A page Reader cannot fetch returns `422 fetch_failed`; an upstream outage returns `503`. Responses are `no-store`.
+Reader is called without a key. A key bills tokens, so FreeRouter never sends one. Reader allows 20 requests a minute for keyless calls, counted per outgoing IP, so the limit is shared across the gateway: quota is keyed to `jina/reader` with a 20 RPM window, admission allows 20 calls a minute with at most four in flight, and a Reader 429 returns `429` with the upstream `Retry-After`. A Redis or quota-ledger failure returns `503 dependency_unavailable`; a caller who disconnects gets `499 client_closed_request`. FreeRouter posts the URL as JSON (`POST https://r.jina.ai/`), so query strings and `#` fragments reach Reader intact, and asks Reader to stop fetching after 40 seconds; the gateway itself aborts at 50 seconds.
+
+The response is `{ id, object: "extract", model, url, final_url, title, description, content, truncated, published_time?, warning? }`, where `content` is Markdown. `published_time` is Reader's page date when it finds one. `warning` passes on Reader's note, for example that the content came from a cached snapshot. Content longer than 1,000,000 characters is cut and marked `truncated: true`.
+
+Errors: Reader answers HTTP 200 even when the page itself failed, so FreeRouter checks the page's own status and returns `422 target_http_error` when it is 400 or higher. A URL Reader refuses (HTTP 451) returns `422 fetch_blocked`; a Reader body over 16 MiB returns `422 page_too_large`; a Reader 401, 402 or 403 (it would only send these if keyless use changed) returns `503 provider_unavailable`; any other page Reader cannot fetch returns `422 fetch_failed`; an upstream outage returns `503`; a fetch that runs past the gateway's limit returns `504 gateway_timeout`. Responses are `no-store`.
 
 Live evidence: a keyless call to `https://example.com` on 9 December 2026 returned HTTP 200 with the page title and body. The opt-in test is `src/lib/providers/jina-reader.live.test.ts` (`FREEROUTER_LIVE_JINA=1`).
 
 ## Content moderation
 
-`POST /v1/moderations` requires the `moderation` scope. The body is `{ "input": "text" | ["text", …], "lang"?: "en" | "en,fr", "model"?: "sightengine/text-rules" }`. `input` takes one to 16 non-empty strings of at most 10,000 characters each. `lang` takes one to five ISO 639-1 codes and defaults to `en`. Unknown fields return `400 unsupported_parameter`.
+`POST /v1/moderations` requires the `moderation` scope. The body is `{ "input": "text" | ["text", …], "lang"?: "en" | "en,fr", "model"?: "sightengine/text-rules" }`. `input` takes one to 16 non-empty strings of at most 10,000 characters each. `lang` takes one to five codes from Sightengine's supported list (en, zh, da, nl, fi, fr, de, it, ko, no, pl, pt, ro, ru, es, sv, tl, tr) and defaults to `en`; any other code returns `400 invalid_language`. Unknown fields return `400 unsupported_parameter`. The key is checked before the model, so a missing or wrong key returns `401` even while the model is unavailable.
 
-The route calls Sightengine's rule-based text model (`mode=rules`) with all twelve categories: profanity, personal, link, drug, weapon, violence, self-harm, medical, extremism, spam, content-trade and money-transaction. The response is `{ id, object: "moderation", model, results: [{ flagged, categories, matches }], usage: { operations } }`. `categories` holds one boolean per Sightengine category, and `matches` holds each category's documented match objects (`type`, `intensity` when given, the matched `match` text, and `start` and `end` character positions). The rule model returns no scores, so none are reported.
+The route calls Sightengine's rule-based text model (`mode=rules`) and asks for all twelve categories: profanity, personal, link, drug, weapon, violence, self-harm, medical, extremism, spam, content-trade and money-transaction. The response is `{ id, object: "moderation", model, results: [{ flagged, categories, matches }], usage: { operations } }`.
 
-Each text is one Sightengine operation. Slots rotate across healthy Sightengine credentials. A slot needs an API user (`field_apiUser` on the Providers page, `SIGHTENGINE_API_USER_<n>` in `.env` for `scripts/push-provider-keys.mjs`) and a secret. Failover happens only before a result is returned: a 401 marks the slot invalid, a rate-limit or 5xx benches it for its Retry-After or 30 seconds, and a text Sightengine rejects returns `400 invalid_text` at once. The free plan allows one request a second per account, so a batch is paced at about 1.1 seconds per text. Quota defaults are 60 requests a minute and 500 a day, shared across slots unless `QUOTA_CONFIG_JSON` defines per-slot groups.
+- `categories` holds one value per category: `true` when it matched, `false` when it was checked and clean, and `null` when Sightengine did not return it (not checked, which is not the same as clean).
+- `matches` holds each category's match objects: `type`, `intensity` (profanity only), `match` and `start` and `end` character positions. `end` is inclusive, as in Sightengine's examples. For profanity, `match` is the normalised word (for example `sex` for `s*x`); for personal data it is the text as written.
+- `flagged` is `true` when any harm category matched: profanity, extremism, violence, self-harm, weapon, drug, content-trade, money-transaction or spam. `personal`, `link` and `medical` describe what a text contains rather than harm, so they are reported but do not set `flagged` on their own. The rule model returns no scores, so none are reported.
+- `usage.operations` is the operation count Sightengine reports: one per 1,000 characters, rounded up.
 
-Discovery is `GET /v1/models?type=moderation`. The model stays `unavailable` (and the route returns `404 model_not_found`) until a live probe passes; the opt-in test is `src/lib/providers/sightengine-moderation.live.test.ts` (`FREEROUTER_LIVE_SIGHTENGINE=1`).
+Routing: slots rotate across healthy Sightengine credentials. A slot needs an API user (`field_apiUser` on the Providers page; `SIGHTENGINE_API_USER_<n>` in `.env` for `scripts/push-provider-keys.mjs`) and a secret (`SIGHTENGINE_API_KEY_<n>`). Each call waits for the slot's one-a-second window, which is shared across all requests through Redis, and the whole request must finish within 280 seconds. Sightengine errors are classified by their documented code, not the HTTP status:
 
-Retired routes: `POST /v1/translations`, `POST /v1/search` and `POST /v1/video/generations` were removed. Their free tiers were one-time trial credits, or, for Kling, prepaid API packages without a free API tier. Each route was removed in the same change that added the survivors.
+| Sightengine error | Slot | Caller sees |
+| --- | --- | --- |
+| `credentials_error` code 1, or HTTP 401/403 | marked invalid; next slot tried | `503 provider_unavailable` if no slot succeeds |
+| `credentials_error` code 2 (IP blocked after failed sign-ins) | unchanged; no failover | `503 upstream_ip_blocked` |
+| `usage_limit` code 33, or HTTP 429 | benched for Retry-After (2 s by default) | `429 rate_limit_exceeded` if no slot succeeds |
+| `usage_limit` code 32 (free-plan daily cap) | benched until midnight UTC | `429 provider_quota_exhausted` if no slot succeeds |
+| other `usage_limit` (monthly cap 30, unpaid 35) and `plan_error` | benched for 24 hours | `429 provider_quota_exhausted` or `503 provider_unavailable` |
+| `argument_error` code 604 | unchanged | `400 input_too_large` |
+| other `argument_error`, `media_error` | unchanged | `400 invalid_text` |
+| `server_error`, `api_error`, HTTP 5xx, timeout | benched for 30 seconds | `503 provider_unavailable` or `504 gateway_timeout` |
+
+Other errors: `429 rate_limit_exceeded` when the key's or gateway's admission window is full, when every slot is busy, or when the quota ledger is exhausted; `503 model_unavailable` when no healthy slot is configured; `503 dependency_unavailable` when MongoDB or Redis is unreachable; `499 client_closed_request` when the caller disconnects, after which no further texts are sent.
+
+Quota defaults are 60 requests a minute, 500 a day and 500 operations a day (kept as tokens), shared across slots unless `QUOTA_CONFIG_JSON` defines per-slot groups. The 2,000-operations-a-month cap is left to Sightengine, which reports it as `usage_limit` code 30.
+
+Sightengine's free plan is marked "Included, with hard limits, non-commercial use" for text moderation, and its FAQ says the Free plan is meant for testing and non-commercial use. Commercial traffic needs a paid plan.
+
+Discovery is `GET /v1/models?type=moderation`. The model stays `unavailable` (and the route returns `404 model_not_found` to an authenticated caller) until a live probe passes. The opt-in test is `src/lib/providers/sightengine-moderation.live.test.ts` (`FREEROUTER_LIVE_SIGHTENGINE=1`); [docs/SIGHTENGINE.md](SIGHTENGINE.md) lists what it must confirm.
+
+Retired routes: `POST /v1/translations`, `POST /v1/search` and `POST /v1/video/generations` were removed. LibreTranslate's hosted API needs a key from a paid portal, Serper's 2,500 queries are a one-time trial, and Kling's API is sold as prepaid packages with no free API tier. Each route was removed in the same change that added the survivors.
 
 ## Provider profiles and known behavior
 

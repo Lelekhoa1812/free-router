@@ -508,6 +508,7 @@ function ModerationPlayground({ onDone }: { onDone: (id: string) => void }) {
   const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/moderation/models");
   const [model, setModel] = useState("");
   const [text, setText] = useState("This is a test message. Please read the notes at https://example.com before replying.");
+  const operations = Math.max(1, Math.ceil([...text].length / 1_000));
   const [lang, setLang] = useState("en");
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState("Ready to check");
@@ -538,8 +539,9 @@ function ModerationPlayground({ onDone }: { onDone: (id: string) => void }) {
     } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
   }
 
-  const verdict = result?.results?.[0] as { flagged: boolean; categories: Record<string, boolean>; matches: Record<string, Array<{ type?: string; intensity?: string; match?: string; start?: number; end?: number }>> } | undefined;
-  const hitCategories = verdict ? Object.entries(verdict.categories).filter(([, hit]) => hit).map(([name]) => name) : [];
+  const verdict = result?.results?.[0] as { flagged: boolean; categories: Record<string, boolean | null>; matches: Record<string, Array<{ type?: string; intensity?: string; match?: string; start?: number; end?: number }>> } | undefined;
+  const hitCategories = verdict ? Object.entries(verdict.categories).filter(([, hit]) => hit === true).map(([name]) => name) : [];
+  const uncheckedCategories = verdict ? Object.entries(verdict.categories).filter(([, hit]) => hit === null).map(([name]) => name) : [];
   const summary = result ? JSON.stringify({ object: result.object, model: result.model, results: result.results, usage: result.usage }, null, 2) : "";
   return <div className="playground-layout" aria-label="Moderation playground">
     <section className="play-composer" aria-label="Moderation request composer">
@@ -548,18 +550,23 @@ function ModerationPlayground({ onDone }: { onDone: (id: string) => void }) {
       {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
       {!loading && !models.length && <div className="playground-empty-models"><ShieldCheck size={18}/><b>No moderation models are enabled</b><span>Add a Sightengine API user and secret on the Providers page. The model is listed once it passes its live probe.</span></div>}
       <label className="play-control prompt-control">Text <span className="optional-label">{text.length.toLocaleString()} of 10,000 characters</span><textarea className="field prompt-area embedding-input" value={text} maxLength={10000} onChange={(event) => setText(event.target.value)} disabled={busy} /></label>
-      <label className="play-control">Language codes <span className="optional-label">ISO 639-1, comma-separated, up to five</span><input className="field" value={lang} placeholder="en" onChange={(event) => setLang(event.target.value)} disabled={busy} /></label>
-      <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends one text to the selected model. Each check counts as one Sightengine operation.<small>{modelsError ? "Model list may be stale" : `${models.length} moderation model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !text.trim()}><ShieldCheck size={15} /> Check text</button>}</div>
+      <label className="play-control">Language codes <span className="optional-label">Up to five of: en, zh, da, nl, fi, fr, de, it, ko, no, pl, pt, ro, ru, es, sv, tl, tr</span><input className="field" value={lang} placeholder="en" onChange={(event) => setLang(event.target.value)} disabled={busy} /></label>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Sends one text to the selected model. Uses {operations} Sightengine operation{operations === 1 ? "" : "s"} (one per 1,000 characters).<small>{modelsError ? "Model list may be stale" : `${models.length} moderation model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !text.trim()}><ShieldCheck size={15} /> Check text</button>}</div>
       {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
       {error && <div className="play-error" role="alert">{error}</div>}
     </section>
     <ServiceInspector title="Moderation inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
       {verdict && <div className="embedding-result-summary"><div><span>Flagged</span><b>{verdict.flagged ? "Yes" : "No"}</b></div><div><span>Categories hit</span><b>{hitCategories.length}</b></div><div><span>Operations</span><b>{result.usage?.operations ?? "—"}</b></div></div>}
-      {verdict && !verdict.flagged && <p className="muted">No rule category matched this text.</p>}
+      {verdict && !verdict.flagged && hitCategories.length === 0 && <p className="muted">No rule category matched this text.</p>}
+      {verdict && !verdict.flagged && hitCategories.length > 0 && <p className="muted">Only informational categories matched (contact details, links or medicine names). They are reported but do not flag the text.</p>}
+      {uncheckedCategories.length > 0 && <div className="playground-inline-note" role="status">Not checked by Sightengine: {uncheckedCategories.join(", ")}.</div>}
       {hitCategories.length > 0 && <ul className="moderation-matches" aria-label="Matched categories">{hitCategories.map((category) => <li key={category}><b>{category}</b>{(verdict?.matches[category] ?? []).map((match, index) => <span key={index}>{match.match ?? match.type ?? "match"}{match.intensity ? ` · ${match.intensity}` : ""}{typeof match.start === "number" ? ` · characters ${match.start}–${match.end}` : ""}</span>)}</li>)}</ul>}
     </ServiceInspector>
   </div>;
 }
+
+/** Rendering a very long page as Markdown can stall the tab, so the preview is capped. */
+const EXTRACT_PREVIEW_CHARS = 50_000;
 
 function ExtractPlayground({ onDone }: { onDone: (id: string) => void }) {
   const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/extract/models");
@@ -607,7 +614,8 @@ function ExtractPlayground({ onDone }: { onDone: (id: string) => void }) {
     </section>
     <ServiceInspector title="Extract inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
       {result && <div className="embedding-result-summary"><div><span>Title</span><b>{result.title || "—"}</b></div><div><span>Characters</span><b>{typeof result.content === "string" ? result.content.length.toLocaleString() : "—"}</b></div><div><span>Truncated</span><b>{result.truncated ? "Yes" : "No"}</b></div></div>}
-      {typeof result?.content === "string" && <div className="ocr-result"><MarkdownPreview content={result.content} /></div>}
+      {result?.warning && <div className="playground-inline-note" role="status">Reader: {result.warning}</div>}
+      {typeof result?.content === "string" && <div className="ocr-result"><MarkdownPreview content={result.content.length > EXTRACT_PREVIEW_CHARS ? result.content.slice(0, EXTRACT_PREVIEW_CHARS) : result.content} untrusted />{result.content.length > EXTRACT_PREVIEW_CHARS && <p className="muted">Preview shows the first {EXTRACT_PREVIEW_CHARS.toLocaleString()} of {result.content.length.toLocaleString()} characters. The API response carries the full content.</p>}</div>}
     </ServiceInspector>
   </div>;
 }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ authenticateClient: vi.fn(), dispatchJinaExtract: vi.fn() }));
 
 vi.mock("@/lib/auth/client", () => ({ authenticateClient: mocks.authenticateClient }));
-vi.mock("@/lib/providers/extract-routing", () => ({ dispatchJinaExtract: mocks.dispatchJinaExtract }));
+vi.mock("@/lib/providers/extract-routing", async () => ({ ...await vi.importActual<any>("@/lib/providers/extract-routing"), dispatchJinaExtract: mocks.dispatchJinaExtract }));
 
 import { POST } from "./route";
 

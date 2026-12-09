@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ del: vi.fn(), eval: vi.fn() }));
 vi.mock("@upstash/redis", () => ({ Redis: class { del = mocks.del; eval = mocks.eval; } }));
 vi.mock("@/lib/env", () => ({ env: { redisUrl: "https://redis.test", redisToken: "token" } }));
 
-import { beginLoginAttempt, clearLoginFailures } from "./redis";
+import { admissionLimits, beginLoginAttempt, checkAdmission, claimPace, clearLoginFailures } from "./redis";
 
 describe("sign-in windows", () => {
   beforeEach(() => {
@@ -35,5 +35,52 @@ describe("sign-in windows", () => {
 
     expect(mocks.del).toHaveBeenCalledTimes(1);
     expect(mocks.del).toHaveBeenCalledWith("fr:v1:login:192.0.2.9");
+  });
+});
+
+describe("admission limits", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.eval.mockResolvedValue([1, 0]);
+  });
+
+  const scopes = ["global", "client:k1", "provider:jina:account:keyless", "binding:jina/reader:keyless"];
+
+  it("keeps the defaults: 60/30/5/5 a minute, and 8, 3 and 1 in flight", () => {
+    expect(admissionLimits(scopes)).toEqual({ rate: [60, 30, 5, 5], concurrency: [8, 3, 1] });
+  });
+
+  it("applies per-provider overrides to provider and binding scopes only", () => {
+    expect(admissionLimits(scopes, { providerPerMinute: 20, bindingPerMinute: 20, providerConcurrency: 4 })).toEqual({ rate: [60, 30, 20, 20], concurrency: [8, 3, 4] });
+  });
+
+  it("limits a provider lease to one in flight even without a client scope", () => {
+    expect(admissionLimits(["global", "admin:playground", "provider:x:account:1"])).toEqual({ rate: [60, 5, 5], concurrency: [8, 1] });
+  });
+
+  it("holds no global lease when the scopes leave out global", () => {
+    expect(admissionLimits(["provider:sightengine:account:2", "binding:m:2"], { providerPerMinute: 60, bindingPerMinute: 60 })).toEqual({ rate: [60, 60], concurrency: [1] });
+  });
+
+  it("passes every rate and concurrency limit to the script in key order", async () => {
+    await checkAdmission(scopes, "lease-1", { providerPerMinute: 20, bindingPerMinute: 20, providerConcurrency: 4 });
+    const [, keys, args] = mocks.eval.mock.calls[0];
+    expect(keys).toEqual([
+      "fr:v1:rate:global", "fr:v1:rate:client:k1", "fr:v1:rate:provider:jina:account:keyless", "fr:v1:rate:binding:jina/reader:keyless",
+      "fr:v1:leases:global", "fr:v1:leases:client:k1", "fr:v1:leases:provider:jina:account:keyless",
+    ]);
+    expect(args.slice(2)).toEqual(["4", "60", "30", "20", "20", "8", "3", "4"]);
+  });
+});
+
+describe("pace windows", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("returns 0 when the window was free and the wait when it was held", async () => {
+    mocks.eval.mockResolvedValueOnce(0).mockResolvedValueOnce(640);
+    await expect(claimPace("fr:v1:pace:x", 1_100)).resolves.toBe(0);
+    await expect(claimPace("fr:v1:pace:x", 1_100)).resolves.toBe(640);
+    expect(mocks.eval.mock.calls[0][1]).toEqual(["fr:v1:pace:x"]);
+    expect(mocks.eval.mock.calls[0][2]).toEqual(["1100"]);
   });
 });

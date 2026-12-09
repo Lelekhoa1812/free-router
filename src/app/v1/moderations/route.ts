@@ -3,23 +3,14 @@ import { authenticateClient } from "@/lib/auth/client";
 import { jsonError, readJson } from "@/lib/http";
 import { MODERATION_MODEL_BY_ID } from "@/lib/models/moderation-catalog";
 import { validateModerationBody } from "@/lib/moderation-requests";
-import { dispatchSightengineModeration } from "@/lib/providers/moderation-routing";
-import { SIGHTENGINE_CATEGORIES, type SightengineTextResult } from "@/lib/providers/sightengine-moderation";
+import { MODERATION_TOTAL_MS, dispatchSightengineModeration, moderationOperations, moderationResult } from "@/lib/providers/moderation-routing";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-function toResult(value: SightengineTextResult) {
-  const categories = Object.fromEntries(SIGHTENGINE_CATEGORIES.map((category) => [category, value.matches[category].length > 0]));
-  return {
-    flagged: Object.values(categories).some(Boolean),
-    categories,
-    matches: value.matches,
-  };
-}
-
 export async function POST(request: Request) {
   const requestId = `fr_${randomUUID()}`;
+  const startedAt = Date.now();
   let parsed: unknown;
   try { parsed = await readJson(request); }
   catch (error) {
@@ -32,11 +23,11 @@ export async function POST(request: Request) {
   const validated = validateModerationBody(parsed);
   if (validated.error) return jsonError(validated.error.status, validated.error.message, validated.error.code, requestId, validated.error.param);
 
+  const auth = await authenticateClient(request, "moderation", validated.model!);
+  if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key." : "API key cannot access this request.", auth.error || "authentication_error", requestId);
+
   const model = MODERATION_MODEL_BY_ID.get(validated.model!);
   if (!model || model.status !== "ready") return jsonError(404, "Moderation model not found", "model_not_found", requestId, "model");
-
-  const auth = await authenticateClient(request, "moderation", model.id);
-  if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key." : "API key cannot access this request.", auth.error || "authentication_error", requestId);
 
   const result = await dispatchSightengineModeration({
     requestId,
@@ -44,6 +35,8 @@ export async function POST(request: Request) {
     model,
     inputs: validated.inputs!,
     lang: validated.lang!,
+    signal: request.signal,
+    deadlineAt: startedAt + MODERATION_TOTAL_MS,
   });
   if (!result.ok) return result.response;
 
@@ -51,8 +44,8 @@ export async function POST(request: Request) {
     id: requestId,
     object: "moderation",
     model: model.id,
-    results: result.results.map(toResult),
-    usage: { operations: result.results.reduce((sum, item) => sum + item.operations, 0) },
+    results: result.results.map(moderationResult),
+    usage: { operations: moderationOperations(result.results) },
   }, {
     headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id },
   });

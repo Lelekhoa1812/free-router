@@ -18,6 +18,23 @@ describe("extract request validation", () => {
     }
   });
 
+  it("refuses IPv4 hidden in IPv6, trailing-dot and single-label names, reserved ranges and non-web ports", () => {
+    for (const url of [
+      "http://[::ffff:127.0.0.1]/", "http://[::ffff:169.254.169.254]/", "http://[::127.0.0.1]/", "http://[64:ff9b::7f00:1]/",
+      "http://localhost./", "http://foo.localhost./", "http://metadata.google.internal./", "http://metadata/", "http://router.home.arpa/",
+      "http://198.18.0.1/", "http://224.0.0.1/", "http://255.255.255.255/", "http://192.0.0.8/", "http://2130706433/", "http://0x7f.1/",
+      "https://example.com:22/", "http://example.com:6379/",
+    ]) {
+      expect(validateExtractBody({ url }), url).toMatchObject({ error: { code: "invalid_url" } });
+    }
+  });
+
+  it("accepts a public IPv4-mapped address, standard alternate web ports and a trailing-dot public name", () => {
+    expect(validateExtractBody({ url: "http://[::ffff:8.8.8.8]/" }).url).toBe("http://[::ffff:808:808]/");
+    expect(validateExtractBody({ url: "https://example.com:8443/a" }).url).toBe("https://example.com:8443/a");
+    expect(validateExtractBody({ url: "https://example.com./x" }).url).toBe("https://example.com./x");
+  });
+
   it("accepts public addresses that only look close to private ranges", () => {
     expect(validateExtractBody({ url: "http://172.32.0.1" }).url).toBe("http://172.32.0.1/");
     expect(validateExtractBody({ url: "https://203.0.113.10/page" }).url).toBe("https://203.0.113.10/page");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSightengineText, probeSightengineCredential } from "@/lib/providers/sightengine-moderation";
+import { SIGHTENGINE_CATEGORIES, checkSightengineText, probeSightengineCredential } from "@/lib/providers/sightengine-moderation";
 
 /**
  * Calls the real Sightengine text API with the first .env slot. Run with
@@ -15,18 +15,28 @@ describe.skipIf(!enabled)("Sightengine live rule-based text moderation", () => {
     await expect(probeSightengineCredential(USER!, SECRET!)).resolves.toMatchObject({ ok: true, status: 200 });
   }, 30_000);
 
-  it("flags profanity with its category, intensity and character positions", async () => {
-    const result = await checkSightengineText({ text: "You are a stupid idiot.", lang: "en", apiUser: USER!, apiSecret: SECRET!, signal: AbortSignal.timeout(30_000) });
-    expect(result.matches.profanity.length).toBeGreaterThan(0);
-    expect(result.matches.profanity[0]).toMatchObject({ type: expect.any(String), start: expect.any(Number), end: expect.any(Number) });
+  it("returns every requested category on the free plan and flags profanity with inclusive positions", async () => {
+    const text = "You are a stupid idiot.";
+    const result = await checkSightengineText({ text, lang: "en", apiUser: USER!, apiSecret: SECRET!, signal: AbortSignal.timeout(30_000) });
+    // A null category means Sightengine skipped it (for example a Pro-only category such as spam).
+    for (const category of SIGHTENGINE_CATEGORIES) expect(result.matches[category], category).not.toBeNull();
+    const profanity = result.matches.profanity!;
+    expect(profanity.length).toBeGreaterThan(0);
+    expect(profanity[0]).toMatchObject({ type: expect.any(String), intensity: expect.any(String), start: expect.any(Number), end: expect.any(Number) });
+    // The documented examples use an inclusive end position.
+    expect(text.slice(profanity[0].start!, profanity[0].end! + 1).toLowerCase()).toBe(profanity[0].match!.toLowerCase());
     expect(result.operations).toBe(1);
   }, 40_000);
 
   it("leaves an ordinary sentence unflagged", async () => {
     const result = await checkSightengineText({ text: "The train leaves the station at nine.", lang: "en", apiUser: USER!, apiSecret: SECRET!, signal: AbortSignal.timeout(30_000) });
-    const hits = Object.values(result.matches).flat();
+    const hits = Object.values(result.matches).flatMap((matches) => matches ?? []);
     expect(hits).toEqual([]);
   }, 40_000);
+
+  it("checks credentials before the empty-text argument, so the probe cannot pass a wrong secret", async () => {
+    await expect(probeSightengineCredential(USER!, "not-the-secret")).resolves.toMatchObject({ ok: false, status: 401 });
+  }, 30_000);
 
   it("rejects a wrong secret as a credentials error without counting an operation", async () => {
     await expect(checkSightengineText({ text: "hello", lang: "en", apiUser: USER!, apiSecret: "not-the-secret", signal: AbortSignal.timeout(30_000) })).rejects.toMatchObject({ status: 401, code: "invalid_credentials" });

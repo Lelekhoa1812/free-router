@@ -3,21 +3,16 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { MODERATION_MODEL_BY_ID } from "@/lib/models/moderation-catalog";
 import { validateModerationBody } from "@/lib/moderation-requests";
-import { dispatchSightengineModeration } from "@/lib/providers/moderation-routing";
-import { SIGHTENGINE_CATEGORIES, type SightengineTextResult } from "@/lib/providers/sightengine-moderation";
+import { MODERATION_TOTAL_MS, dispatchSightengineModeration, moderationOperations, moderationResult } from "@/lib/providers/moderation-routing";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
-
-function toResult(value: SightengineTextResult) {
-  const categories = Object.fromEntries(SIGHTENGINE_CATEGORIES.map((category) => [category, value.matches[category].length > 0]));
-  return { flagged: Object.values(categories).some(Boolean), categories, matches: value.matches };
-}
 
 export async function POST(request: Request) {
   if (!await getAdminSession()) return jsonError(401, "Unauthorized", "unauthorized");
   if (!sameOrigin(request)) return jsonError(403, "Cross-origin request rejected", "cross_origin_request");
   const requestId = `fr_${randomUUID()}`;
+  const startedAt = Date.now();
   let parsed: unknown;
   try { parsed = await readJson(request); }
   catch (error) {
@@ -29,14 +24,14 @@ export async function POST(request: Request) {
   const model = MODERATION_MODEL_BY_ID.get(validated.model!);
   if (!model || model.status !== "ready") return jsonError(404, "Moderation model not found", "model_not_found", requestId, "model");
 
-  const result = await dispatchSightengineModeration({ requestId, clientId: "admin-playground", model, inputs: validated.inputs!, lang: validated.lang! });
+  const result = await dispatchSightengineModeration({ requestId, clientId: "admin-playground", model, inputs: validated.inputs!, lang: validated.lang!, signal: request.signal, deadlineAt: startedAt + MODERATION_TOTAL_MS });
   if (!result.ok) return result.response;
   return Response.json({
     request_id: requestId,
     id: requestId,
     object: "moderation",
     model: model.id,
-    results: result.results.map(toResult),
-    usage: { operations: result.results.reduce((sum, item) => sum + item.operations, 0) },
+    results: result.results.map(moderationResult),
+    usage: { operations: moderationOperations(result.results) },
   }, { headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id } });
 }
