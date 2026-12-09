@@ -381,3 +381,147 @@ describe("Chat Completions streaming startup",()=>{
     );
   });
 });
+
+describe("Chat Completions model and key rotation",()=>{
+  const google=(slot:number)=>({provider:"google",slot,secret:`key-${slot}`,fingerprint:`fingerprint-${slot}`});
+  const FIVE=["google/gemini-3.6-flash","google/gemini-3.5-flash","google/gemini-3.5-flash-lite","google/gemini-3.1-flash-lite","google/gemini-3.1-flash-lite-preview"];
+  const sse=()=>new Response([
+    `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:null}]})}\n\n`,
+    `data: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:"stop"}]})}\n\n`,
+    "data: [DONE]\n\n",
+  ].join(""),{status:200,headers:{"content-type":"text/event-stream"}});
+  const limited=()=>new Response(JSON.stringify({error:{message:"rate limited",code:"RESOURCE_EXHAUSTED"}}),{status:429});
+  const busy=()=>new Response(JSON.stringify({error:{message:"model experiencing high demand"}}),{status:503});
+
+  function route(outcomes:Record<string,(slot:number)=>Response>){
+    mocks.upstreamChat.mockImplementation(async(profile:any,credential:any)=>{
+      const outcome=outcomes[profile.id];
+      if(!outcome) throw new Error(`unexpected model ${profile.id}`);
+      return outcome(credential.slot);
+    });
+  }
+  const attempts=()=>mocks.upstreamChat.mock.calls.map((args:any[])=>`${args[0].id}#${args[1].slot}`);
+  const post=(body:Record<string,unknown>)=>POST(new Request("https://freerouter.test/v1/chat/completions",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({messages:[{role:"user",content:"Reply FR_OK"}],...body}),
+  }));
+
+  beforeEach(()=>{
+    vi.clearAllMocks();
+    mocks.upstreamChat.mockReset();
+    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
+    mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
+    mocks.authenticateClient.mockResolvedValue({key:{_id:"client-test",allowJevRouting:false}});
+    mocks.consumeInternalClient.mockReturnValue(undefined);
+    mocks.getProviderCredentials.mockReturnValue([google(1),google(2),google(3)]);
+    mocks.checkAdmission.mockResolvedValue({allowed:true});
+    mocks.releaseAdmission.mockResolvedValue(undefined);
+    mocks.reserveQuota.mockResolvedValue({allowed:true});
+    mocks.settleQuota.mockResolvedValue(true);
+  });
+  afterEach(()=>vi.restoreAllMocks());
+
+  it("moves to the next alias model only after every key on the first model is rate-limited (stream)",async()=>{
+    const previous=ALIASES["fr-code"];
+    ALIASES["fr-code"]=[FIVE[0],FIVE[1]];
+    try {
+      route({[FIVE[0]]:()=>limited(),[FIVE[1]]:()=>sse()});
+      const response=await post({model:"fr-code",stream:true});
+      const output=await response.text();
+      expect(output).toContain("FR_OK");
+      expect(output).toContain("data: [DONE]");
+      const tried=attempts();
+      expect(tried).toHaveLength(4);
+      expect(tried.slice(0,3).map(a=>a.split("#")[1]).sort()).toEqual(["1","2","3"]);
+      expect(tried.slice(0,3).every(a=>a.startsWith(`${FIVE[0]}#`))).toBe(true);
+      expect(tried[3].startsWith(`${FIVE[1]}#`)).toBe(true);
+    } finally { ALIASES["fr-code"]=previous; }
+  });
+
+  it("moves to the next alias model only after every key on the first model is rate-limited (JSON)",async()=>{
+    const previous=ALIASES["fr-code"];
+    ALIASES["fr-code"]=[FIVE[0],FIVE[1]];
+    try {
+      route({[FIVE[0]]:()=>limited(),[FIVE[1]]:()=>sse()});
+      const response=await post({model:"fr-code"});
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-freerouter-resolved-model")).toBe(FIVE[1]);
+      await expect(response.json()).resolves.toMatchObject({choices:[{message:{content:"FR_OK"}}]});
+      expect(attempts()).toHaveLength(4);
+    } finally { ALIASES["fr-code"]=previous; }
+  });
+
+  it("does not stop after three models fail, so a fourth model can still answer",async()=>{
+    const previous=ALIASES["fr-code"];
+    ALIASES["fr-code"]=FIVE.slice(0,4);
+    try {
+      route({[FIVE[0]]:()=>limited(),[FIVE[1]]:()=>limited(),[FIVE[2]]:()=>limited(),[FIVE[3]]:()=>sse()});
+      const output=await (await post({model:"fr-code",stream:true})).text();
+      expect(output).toContain("FR_OK");
+      expect(attempts()).toHaveLength(10);
+      expect(attempts()[9].startsWith(`${FIVE[3]}#`)).toBe(true);
+    } finally { ALIASES["fr-code"]=previous; }
+  });
+
+  it("uses a 503 model verdict to skip that model's other keys and move on",async()=>{
+    const previous=ALIASES["fr-code"];
+    ALIASES["fr-code"]=[FIVE[0],FIVE[1]];
+    try {
+      route({[FIVE[0]]:()=>busy(),[FIVE[1]]:()=>sse()});
+      const output=await (await post({model:"fr-code",stream:true})).text();
+      expect(output).toContain("FR_OK");
+      const tried=attempts();
+      expect(tried).toHaveLength(2);
+      expect(tried[0].startsWith(`${FIVE[0]}#`)).toBe(true);
+      expect(tried[1].startsWith(`${FIVE[1]}#`)).toBe(true);
+    } finally { ALIASES["fr-code"]=previous; }
+  });
+
+  it("caps total upstream calls for a streamed alias that is fully rate-limited",async()=>{
+    const previous=ALIASES["fr-code"];
+    ALIASES["fr-code"]=FIVE;
+    try {
+      route(Object.fromEntries(FIVE.map(id=>[id,()=>limited()])));
+      const output=await (await post({model:"fr-code",stream:true})).text();
+      expect(output).toContain('"code":"rate_limit_exceeded"');
+      expect(output).not.toContain("data: [DONE]");
+      expect(attempts()).toHaveLength(12);
+    } finally { ALIASES["fr-code"]=previous; }
+  });
+
+  it("caps total upstream calls for a JSON alias that is fully rate-limited",async()=>{
+    const previous=ALIASES["fr-code"];
+    ALIASES["fr-code"]=FIVE;
+    try {
+      route(Object.fromEntries(FIVE.map(id=>[id,()=>limited()])));
+      const response=await post({model:"fr-code"});
+      expect(response.status).toBe(429);
+      expect(attempts()).toHaveLength(12);
+    } finally { ALIASES["fr-code"]=previous; }
+  });
+
+  it("rotates across keys on a pinned model after a transport error (stream)",async()=>{
+    mocks.upstreamChat.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementation(async()=>sse());
+    const output=await (await post({model:"google/gemini-3.6-flash",stream:true})).text();
+    expect(output).toContain("FR_OK");
+    expect(mocks.upstreamChat).toHaveBeenCalledTimes(2);
+    expect(new Set(attempts().map(a=>a.split("#")[0]))).toEqual(new Set(["google/gemini-3.6-flash"]));
+  });
+
+  it("rotates across keys on a pinned model after a transport error (JSON)",async()=>{
+    mocks.upstreamChat.mockRejectedValueOnce(new TypeError("fetch failed")).mockImplementation(async()=>sse());
+    const response=await post({model:"google/gemini-3.6-flash"});
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({choices:[{message:{content:"FR_OK"}}]});
+    expect(mocks.upstreamChat).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries every key on a pinned model but never switches to another model",async()=>{
+    route({"google/gemini-3.6-flash":()=>limited()});
+    const response=await post({model:"google/gemini-3.6-flash"});
+    expect(response.status).toBe(429);
+    expect(attempts()).toHaveLength(3);
+    expect(attempts().map(a=>a.split("#")[1]).sort()).toEqual(["1","2","3"]);
+    expect(attempts().every(a=>a.startsWith("google/gemini-3.6-flash#"))).toBe(true);
+  });
+});
