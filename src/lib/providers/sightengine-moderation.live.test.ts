@@ -10,6 +10,14 @@ const USER = process.env.SIGHTENGINE_API_USER_1;
 const SECRET = process.env.SIGHTENGINE_API_KEY_1;
 const enabled = process.env.FREEROUTER_LIVE_SIGHTENGINE === "1" && Boolean(USER && SECRET);
 
+const SLOTS = Array.from({ length: 9 }, (_, index) => ({ slot: index + 1, user: process.env[`SIGHTENGINE_API_USER_${index + 1}`], secret: process.env[`SIGHTENGINE_API_KEY_${index + 1}`] })).filter((entry): entry is { slot: number; user: string; secret: string } => Boolean(entry.user && entry.secret));
+
+describe.skipIf(process.env.FREEROUTER_LIVE_SIGHTENGINE !== "1" || SLOTS.length === 0)("Sightengine live credential probe on every configured slot", () => {
+  it.each(SLOTS)("slot $slot: accepts the stored API user and secret", async ({ user, secret }) => {
+    await expect(probeSightengineCredential(user, secret)).resolves.toMatchObject({ ok: true, status: 200 });
+  }, 30_000);
+});
+
 describe.skipIf(!enabled)("Sightengine live rule-based text moderation", () => {
   it("accepts the stored API user and secret through the empty-text probe", async () => {
     await expect(probeSightengineCredential(USER!, SECRET!)).resolves.toMatchObject({ ok: true, status: 200 });

@@ -31,7 +31,7 @@ export const SEARCH_MODELS: SearchModelProfile[] = [
     upstream: "basic",
     label: "Tavily web search",
     status: "ready",
-    evidence: "Request body and response mapping verified live on 10 December 2026 through Tavily's keyless mode (basic depth, domain and date filters, usage credits, favicon and published date); a bogus key returned the documented 401. Not yet run with a Tavily key: save one on the Providers page, then run the FREEROUTER_LIVE_TAVILY suite. Free Researcher plan: 1,000 credits a month, no card; a basic search is one credit.",
+    evidence: "Request body and response mapping verified live on 10 December 2026 through Tavily's keyless mode (basic depth, domain and date filters, usage credits, favicon and published date); a bogus key returned the documented 401. Live probe 10 December 2026 with six Tavily keys: the usage check and one basic search (one credit) passed on every slot (FREEROUTER_LIVE_TAVILY suite, 16/16). Free Researcher plan: 1,000 credits a month, no card; a basic search is one credit.",
   },
   {
     id: "firecrawl/search",

@@ -19,8 +19,8 @@ export const MODERATION_MODELS: ModerationModelProfile[] = [
     provider: "sightengine",
     upstream: "rules",
     label: "Sightengine rule-based text moderation",
-    status: "unavailable",
-    evidence: "Documented text/check.json with mode=rules and twelve rule categories, with match positions. Not yet live-probed with a configured free-plan account; it stays unavailable until a live probe passes.",
+    status: "ready",
+    evidence: "Live probe 10 December 2026 with four free-plan accounts: the empty-text credential probe passed on every slot, a rule-based check returned all categories and inclusive profanity positions, an ordinary sentence was unflagged, and a wrong secret was refused as a credentials error (FREEROUTER_LIVE_SIGHTENGINE suite, 9/9).",
   },
 ];
 

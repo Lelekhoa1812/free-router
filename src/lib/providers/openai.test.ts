@@ -108,11 +108,11 @@ describe("TokenHarbor provider compatibility", () => {
     expect(tokenharbor?.provider).toBe("tokenharbor");
   });
 
-  it("keeps the unprobed TokenHarbor model out of discovery and router groups", () => {
+  it("lists the live-probed TokenHarbor model in discovery and fr-fast", () => {
     const id = "tokenharbor/deepseek-v4.1-flash:free";
-    expect(MODEL_BY_ID.get(id)?.status).toBe("experimental");
-    expect(publicModels().map((model) => model.id)).not.toContain(id);
-    expect(Object.values(ALIASES).flat()).not.toContain(id);
+    expect(MODEL_BY_ID.get(id)).toMatchObject({ status: "ready", text: "passed", tools: "passed", schema: "passed" });
+    expect(publicModels().map((model) => model.id)).toContain(id);
+    expect(ALIASES["fr-fast"]).toContain(id);
   });
 
   it("builds standard OpenAI-compatible chat bodies with streaming", () => {

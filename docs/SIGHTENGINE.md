@@ -1,6 +1,6 @@
 # Sightengine text moderation: integration notes
 
-_Last reviewed: 9 December 2026. Status: built and unit-tested; **not live-verified**. `sightengine/text-rules` stays `unavailable` until every check in "Go-live checklist" passes._
+_Last reviewed: 9 December 2026. Status: built, unit-tested and live-probed on 10 December 2026 with four free-plan accounts (FREEROUTER_LIVE_SIGHTENGINE suite, 9/9: the empty-text credential probe on every slot, all categories with inclusive match positions, an unflagged ordinary sentence, and a wrong secret refused as a credentials error). `sightengine/text-rules` is `ready`; the daily-cap, throttle and IP-block answers in the checklist have still not been observed live._
 
 The owner decided on 9 December 2026 to finish the build and research the integration before adding live keys. This page records what the documentation settles, what only a live call can settle, and how the code handles each case.
 

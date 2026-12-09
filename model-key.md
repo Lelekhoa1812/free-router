@@ -42,11 +42,11 @@ Slot counts are as of 9 December 2026.
 | Provider (`PUSH_PROVIDER`) | Variables per slot `n` = 1..9 | Where to get it | Filled | Unlocks |
 | --- | --- | --- | --- | --- |
 | Exa (`exa`) | `EXA_API_KEY_n` | dashboard.exa.ai, API keys | 6 of 9, live-tested 10 Dec; save to the Providers page after the redeploy | `exa/search` on `POST /v1/search` |
-| Tavily (`tavily`) | `TAVILY_API_KEY_n` | app.tavily.com, API keys (starts `tvly-`) | 0 of 9; slots added to `.env` 10 Dec | `tavily/search` on `POST /v1/search` |
+| Tavily (`tavily`) | `TAVILY_API_KEY_n` | app.tavily.com, API keys (starts `tvly-`) | 6 of 9, live-tested 10 Dec (16/16); save to the Providers page after the redeploy | `tavily/search` on `POST /v1/search` |
 | Firecrawl (`firecrawl`) | `FIRECRAWL_API_KEY_n` | firecrawl.dev dashboard, API keys (starts `fc-`) | 0 of 9; slots added to `.env` 10 Dec | `firecrawl/search` on `POST /v1/search` |
-| Sightengine (`sightengine`) | `SIGHTENGINE_API_USER_n` and `SIGHTENGINE_API_KEY_n` (the api_secret) | dashboard.sightengine.com, API keys page | 0 of 9 | `sightengine/text-rules` on `POST /v1/moderations` |
+| Sightengine (`sightengine`) | `SIGHTENGINE_API_USER_n` and `SIGHTENGINE_API_KEY_n` (the api_secret) | dashboard.sightengine.com, API keys page | 4 of 9, live-tested 10 Dec (9/9); save to the Providers page after the redeploy | `sightengine/text-rules` on `POST /v1/moderations` |
 | Groq (`groq`) | `GROQ_API_KEY_n` | console.groq.com/keys | 6 of 9, live-tested and saved on the Providers page 10 Dec | `groq/openai/gpt-oss-120b` and `groq/openai/gpt-oss-20b` (`ready`) |
-| TokenHarbor (`tokenharbor`) | `TOKENHARBOR_API_KEY_n` (`thk_live_…`) | tokenharbor.ai dashboard | 0 of 9 | `tokenharbor/deepseek-v4.1-flash:free` (experimental until probed) |
+| TokenHarbor (`tokenharbor`) | `TOKENHARBOR_API_KEY_n` (`thk_live_…`) | tokenharbor.ai dashboard | 4 of 9, live-tested 10 Dec (all checks on every slot) | `tokenharbor/deepseek-v4.1-flash:free` (`ready`, in `fr-fast`) |
 | OrcaRouter (`orcarouter`) | `ORCAROUTER_API_KEY_n` (`sk-orca-…`) | orcarouter.ai/console | 1 of 9 | `orcarouter/deepseek/deepseek-v4.1-flash-free` (experimental until probed) |
 | Google AI Studio (`google`) | `GEMINI_API_KEY_n` | aistudio.google.com/apikey, one key per Google Cloud project | 6 of 9 | Gemini chat, vision and embeddings |
 | NVIDIA NIM (`nvidia`) | `NVIDIA_NIM_API_KEY_n` | build.nvidia.com, API keys | 6 of 9 | Nemotron chat, rerank and document parsing |

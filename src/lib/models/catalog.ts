@@ -55,7 +55,7 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["mistral","mistral-small-2603","Mistral Small 4",262144,null,"failed","failed","failed","failed","unknown","experimental","Live probe 9 Dec 2026: rate limited (429) on all capability tests via Mistral API."],
   ["zenmux","deepseek/deepseek-v4-flash","DeepSeek V4 Flash",1048576,32768,"failed","failed","failed","failed","fast","unavailable","Excluded 9 Dec 2026: a pay-as-you-go ZenMux key returned 403 access_denied even on the $0 model z-ai/glm-4.7-flash-free. API keys need a $5 prepaid top-up and subscription terms ban key rotation, so ZenMux fails the recurring-free rule."],
   ["orcarouter","deepseek/deepseek-v4.1-flash-free","DeepSeek V4.1 Flash (Free)",null,null,"unknown","unknown","unknown","unknown","fast","experimental","Live probe 9 Dec 2026: the key is accepted, but free models return 429 free_rate_limited until the workspace owner links an established GitHub account; orcarouter/free returned 402 free_quota_exhausted. Free plan: 10 RPM and 50 RPD, reset 00:00 UTC, no card."],
-  ["tokenharbor","deepseek-v4.1-flash:free","DeepSeek V4.1 Flash (Free)",null,null,"unknown","unknown","unknown","unknown","fast","experimental","ID corrected 9 Dec 2026: deepseek-v4-flash:free is not a TokenHarbor model. :free models never charge the wallet (no card, 60 RPM and 1,800 per hour, rolling 7-day allowance) once enabled under Data & privacy. Not yet probed: no TokenHarbor key is configured."],
+  ["tokenharbor","deepseek-v4.1-flash:free","DeepSeek V4.1 Flash (Free)",null,null,"passed","passed","passed","unknown","fast","ready","ID corrected 9 Dec 2026: deepseek-v4-flash:free is not a TokenHarbor model. :free models never charge the wallet (no card, 60 RPM and 1,800 per hour, rolling 7-day allowance) once enabled under Data & privacy. Live probe 10 December 2026 on slots 1-4 (scripts/tokenharbor-gateway-smoke.mjs, upstream mode): model discovery, streamed Chat, developer message, forced tool call with continuation and strict JSON Schema all passed on every slot. Vision not probed."],
   // Groq Free plan reviewed 9 December 2026: only the gpt-oss models remain; the Llama models were shut down on 16 August 2026.
   ["groq","llama-3.3-70b-versatile","Llama 3.3 70B Versatile",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
   ["groq","openai/gpt-oss-120b","GPT-OSS 120B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Live probe 10 December 2026 with six slots: text passed on every slot; forced tool call and strict JSON Schema passed on slot 1 (scripts/groq-probe.mjs, FREEROUTER_LIVE_GROQ suite 14/14 through the gateway streaming path)."],
@@ -126,6 +126,7 @@ export const ALIASES: Record<string, string[]> = {
     "mistral/ministral-14b-2512",
     "groq/openai/gpt-oss-20b",
     "nvidia/nvidia/nemotron-3.5-bolt-e4b",
+    "tokenharbor/deepseek-v4.1-flash:free",
   ],
   "fr-code": [
     "google/gemini-3.6-flash",
