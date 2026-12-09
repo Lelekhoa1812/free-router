@@ -12,7 +12,7 @@ import OpenAI from 'openai';
 import { assert, createReporter, describeError, openGatewaySession } from './lib/smoke-helpers.mjs';
 
 nextEnv.loadEnvConfig(process.cwd());
-const model = process.env.TOKENHARBOR_SMOKE_MODEL || 'tokenharbor/deepseek-v4-flash:free';
+const model = process.env.TOKENHARBOR_SMOKE_MODEL || 'tokenharbor/deepseek-v4.1-flash:free';
 if (!model.startsWith('tokenharbor/')) throw new Error('TOKENHARBOR_SMOKE_MODEL must be a tokenharbor/ catalog id.');
 const reporter = createReporter();
 const { check } = reporter;

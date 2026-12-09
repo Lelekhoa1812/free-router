@@ -78,7 +78,7 @@ describe("Mistral OpenAI-compatible provider transport",()=>{
 describe("ZenMux and OrcaRouter provider compatibility", () => {
   it("registers zenmux and orcarouter model profiles", () => {
     const zenmux = MODEL_BY_ID.get("zenmux/deepseek/deepseek-v4-flash");
-    const orcarouter = MODEL_BY_ID.get("orcarouter/orcarouter/free");
+    const orcarouter = MODEL_BY_ID.get("orcarouter/deepseek/deepseek-v4.1-flash-free");
     expect(zenmux).toBeDefined();
     expect(zenmux?.provider).toBe("zenmux");
     expect(orcarouter).toBeDefined();
@@ -103,27 +103,27 @@ describe("ZenMux and OrcaRouter provider compatibility", () => {
 
 describe("TokenHarbor provider compatibility", () => {
   it("registers tokenharbor model profiles", () => {
-    const tokenharbor = MODEL_BY_ID.get("tokenharbor/deepseek-v4-flash:free");
+    const tokenharbor = MODEL_BY_ID.get("tokenharbor/deepseek-v4.1-flash:free");
     expect(tokenharbor).toBeDefined();
     expect(tokenharbor?.provider).toBe("tokenharbor");
   });
 
   it("keeps the unprobed TokenHarbor model out of discovery and router groups", () => {
-    const id = "tokenharbor/deepseek-v4-flash:free";
+    const id = "tokenharbor/deepseek-v4.1-flash:free";
     expect(MODEL_BY_ID.get(id)?.status).toBe("experimental");
     expect(publicModels().map((model) => model.id)).not.toContain(id);
     expect(Object.values(ALIASES).flat()).not.toContain(id);
   });
 
   it("builds standard OpenAI-compatible chat bodies with streaming", () => {
-    const tokenharbor = MODEL_BY_ID.get("tokenharbor/deepseek-v4-flash:free")!;
+    const tokenharbor = MODEL_BY_ID.get("tokenharbor/deepseek-v4.1-flash:free")!;
     const body = buildProviderChatBody(tokenharbor, {
       model: tokenharbor.id,
       messages: [{ role: "user", content: "hello" }],
       max_completion_tokens: 100,
     });
     expect(body).toEqual({
-      model: "deepseek-v4-flash:free",
+      model: "deepseek-v4.1-flash:free",
       messages: [{ role: "user", content: "hello" }],
       max_tokens: 100,
       stream: true,
@@ -132,14 +132,14 @@ describe("TokenHarbor provider compatibility", () => {
 
   it("uses the TokenHarbor v1 chat endpoint, Bearer auth and streamed request body", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200 }));
-    const profile = MODEL_BY_ID.get("tokenharbor/deepseek-v4-flash:free")!;
+    const profile = MODEL_BY_ID.get("tokenharbor/deepseek-v4.1-flash:free")!;
     try {
       await upstreamChat(profile, { provider: "tokenharbor", slot: 1, label: "TokenHarbor key", secret: "test-secret", fields: {}, fingerprint: "fp" }, { model: profile.id, messages: [{ role: "user", content: "hello" }] });
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe("https://tokenharbor.ai/v1/chat/completions");
       expect((init?.headers as Record<string, string>).authorization).toBe("Bearer test-secret");
-      expect(JSON.parse(String(init?.body))).toEqual({ model: "deepseek-v4-flash:free", messages: [{ role: "user", content: "hello" }], stream: true });
+      expect(JSON.parse(String(init?.body))).toEqual({ model: "deepseek-v4.1-flash:free", messages: [{ role: "user", content: "hello" }], stream: true });
     } finally { fetchMock.mockRestore(); }
   });
 });

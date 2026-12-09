@@ -57,11 +57,9 @@ The current catalog-ready concrete-model seed set is below. This inventory refle
 | OpenRouter | `nvidia/nemotron-3.5-super-vl:free`, `dots-studio/dots-3-note-preview:free`, `cohere/north-mini-code:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` |
 | Mistral AI | `mistral/ministral-8b-2512`, `mistral/ministral-14b-2512` |
 | Matilda (Maincode) | `matilda/matilda` |
-| Groq | `groq/llama-3.3-70b-versatile`, `groq/gpt-oss-120b`, `groq/gpt-oss-20b`, `groq/llama-3.1-8b-instant` |
-| Novita AI | `novita/apodex-1.1-mini` |
-| Azure OpenAI | `azure/gpt-4.1-mini`, `azure/gpt-5-mini`, `azure/o4-mini` |
+| Groq | `groq/openai/gpt-oss-120b`, `groq/openai/gpt-oss-20b` |
 
-Models billed from a prepaid account balance (Inference.net, Hyperbolic, and `novita/ling-3.1-flash`) are catalogued as `unavailable` and are excluded from every alias and from public discovery.
+Models billed from a prepaid account balance or a one-time credit (Inference.net, Hyperbolic, Novita AI, Azure OpenAI and ZenMux) are catalogued as `unavailable` and are excluded from every alias and from public discovery. Groq's Llama 3.3 70B and Llama 3.1 8B were shut down for free users on 16 August 2026 and are `unavailable` too.
 
 On 3 November 2026, the obsolete/unavailable entries `google/gemini-2.5-flash`, `google/gemini-2.5-flash-lite`, `google/gemini-2.5-pro`, `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b`, `nvidia/moonshotai/kimi-k2.6`, `nvidia/nvidia/nemotron-nano-3-30b-a3b`, `nvidia/nvidia/nemotron-3-super-120b-a12b`, and both `openrouter/thinkingmachines/inkling*:free` variants were removed from the registry; the NIM Lightning entry was also removed from `fr-fast`. A regression test ensures none return to the registry or aliases accidentally.
 

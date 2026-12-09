@@ -130,8 +130,8 @@ export const DEFAULT_PROVIDER_CONFIG: Record<Provider, QuotaProviderConfig> = {
     // Published Groq Free plan for gpt-oss models. Other catalog IDs are not on that table.
     limits: { rpm: 30 },
     models: {
-      "groq/gpt-oss-120b": { rpm: 30, rpd: 1_000, tpm: 8_000, tpd: 200_000 },
-      "groq/gpt-oss-20b": { rpm: 30, rpd: 1_000, tpm: 8_000, tpd: 200_000 },
+      "groq/openai/gpt-oss-120b": { rpm: 30, rpd: 1_000, tpm: 8_000, tpd: 200_000 },
+      "groq/openai/gpt-oss-20b": { rpm: 30, rpd: 1_000, tpm: 8_000, tpd: 200_000 },
     },
   },
   novita: {

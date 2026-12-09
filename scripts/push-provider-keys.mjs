@@ -27,8 +27,11 @@ function providerConfig() {
 }
 
 // Extra per-slot fields that live beside the secret, as <NAME>_<slot> in .env.
+// The field names match src/lib/providers/credential-fields.ts.
 const FIELD_ENV = {
   sightengine: { apiUser: 'SIGHTENGINE_API_USER_' },
+  cloudflare: { accountId: 'CLOUDFLARE_ACCOUNT_ID_' },
+  chandra: { pipeline: 'CHANDRA_OCR_PIPELINE_', version: 'CHANDRA_OCR_VERSION_' },
 };
 
 function fieldsFromEnv(fieldPrefixes, count) {

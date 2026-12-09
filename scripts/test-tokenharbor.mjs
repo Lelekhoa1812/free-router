@@ -32,7 +32,7 @@ async function testTokenModel(model) {
 }
 
 async function main() {
-  await testTokenModel('deepseek-v4-flash:free');
+  await testTokenModel('deepseek-v4.1-flash:free');
 }
 
 main().catch(console.error);

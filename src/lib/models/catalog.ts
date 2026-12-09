@@ -53,16 +53,16 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["mistral","ministral-8b-2512","Ministral 3 8B",262144,null,"passed","passed","passed","passed","fast","ready","Production OpenAI SDK smoke on 5 November 2026 passed streaming, tools and continuation, strict JSON Schema, Responses and a simple vision task. A two-task coding sample missed cases; excluded from fr-code. Cursor acceptance remains pending."],
   ["mistral","ministral-14b-2512","Ministral 3 14B",262144,null,"passed","passed","passed","passed","fast","ready","Production OpenAI SDK smoke on 5 November 2026 passed streaming, tools and continuation, strict JSON Schema, Responses and a simple vision task. A two-task coding sample missed cases; excluded from fr-code. Cursor acceptance remains pending."],
   ["mistral","mistral-small-2603","Mistral Small 4",262144,null,"failed","failed","failed","failed","unknown","experimental","Live probe 9 Dec 2026: rate limited (429) on all capability tests via Mistral API."],
-  ["zenmux","deepseek/deepseek-v4-flash","DeepSeek V4 Flash",1048576,32768,"failed","failed","failed","failed","fast","experimental","Live probe 9 Dec 2026: fetch failed via Zenmux API."],
-  ["orcarouter","orcarouter/free","OrcaRouter Free Router",262144,32768,"failed","failed","failed","failed","fast","experimental","Live probe 9 Dec 2026: HTTP 402 via OrcaRouter API."],
-  ["tokenharbor","deepseek-v4-flash:free","DeepSeek V4 Flash (Free)",1048576,32768,"failed","failed","failed","failed","fast","experimental","Live probe 9 Dec 2026: invalid JSON response via TokenHarbor API."],
-  // Groq Free plan reviewed 11 November 2026. Only the gpt-oss rows are on the published table.
-  ["groq","llama-3.3-70b-versatile","Llama 3.3 70B Versatile",131072,32768,"passed","passed","passed","unsupported","fast","ready","Not listed on Groq's published Free plan table reviewed 11 November 2026."],
-  ["groq","gpt-oss-120b","GPT-OSS 120B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, reviewed 11 November 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD."],
-  ["groq","gpt-oss-20b","GPT-OSS 20B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, reviewed 11 November 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD."],
-  ["groq","llama-3.1-8b-instant","Llama 3.1 8B Instant",131072,32768,"passed","passed","passed","unsupported","fast","ready","Not listed on Groq's published Free plan table reviewed 11 November 2026."],
+  ["zenmux","deepseek/deepseek-v4-flash","DeepSeek V4 Flash",1048576,32768,"failed","failed","failed","failed","fast","unavailable","Excluded 9 Dec 2026: a pay-as-you-go ZenMux key returned 403 access_denied even on the $0 model z-ai/glm-4.7-flash-free. API keys need a $5 prepaid top-up and subscription terms ban key rotation, so ZenMux fails the recurring-free rule."],
+  ["orcarouter","deepseek/deepseek-v4.1-flash-free","DeepSeek V4.1 Flash (Free)",null,null,"unknown","unknown","unknown","unknown","fast","experimental","Live probe 9 Dec 2026: the key is accepted, but free models return 429 free_rate_limited until the workspace owner links an established GitHub account; orcarouter/free returned 402 free_quota_exhausted. Free plan: 10 RPM and 50 RPD, reset 00:00 UTC, no card."],
+  ["tokenharbor","deepseek-v4.1-flash:free","DeepSeek V4.1 Flash (Free)",null,null,"unknown","unknown","unknown","unknown","fast","experimental","ID corrected 9 Dec 2026: deepseek-v4-flash:free is not a TokenHarbor model. :free models never charge the wallet (no card, 60 RPM and 1,800 per hour, rolling 7-day allowance) once enabled under Data & privacy. Not yet probed: no TokenHarbor key is configured."],
+  // Groq Free plan reviewed 9 December 2026: only the gpt-oss models remain; the Llama models were shut down on 16 August 2026.
+  ["groq","llama-3.3-70b-versatile","Llama 3.3 70B Versatile",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
+  ["groq","openai/gpt-oss-120b","GPT-OSS 120B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Upstream ID corrected to Groq's openai/ form; not yet probed (no Groq key)."],
+  ["groq","openai/gpt-oss-20b","GPT-OSS 20B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Upstream ID corrected to Groq's openai/ form; not yet probed (no Groq key)."],
+  ["groq","llama-3.1-8b-instant","Llama 3.1 8B Instant",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
   ["groq","whisper-large-v3","Whisper Large v3",null,null,"unsupported","unsupported","unsupported","unsupported","fast","ready","Groq Free plan audio route, reviewed 11 November 2026: 20 RPM, 2,000 RPD, 7,200 audio seconds per hour, 28,800 per day."],
-  // Novita AI. Apodex 1.1 Mini is priced at $0. Ling 3.1 Flash is billed per token.
+  // Novita AI. Excluded 9 December 2026: no $0 model remains and the only free credit is a one-time voucher.
   ["apinex","free/claude-opus-4.6","APInex Free Claude Opus 4.6",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
   ["apinex","free/claude-sonnet-4.6","APInex Free Claude Sonnet 4.6",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
   ["apinex","free/deepseek-v4-flash-0731","APInex Free DeepSeek V4 Flash 0731",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
@@ -85,7 +85,7 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["apinex","free/minimax-m3.1-flash","APInex Free MiniMax M3.1 Flash",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
   ["apinex","free/muse-spark-1.3","APInex Free Muse Spark 1.3",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
   ["apinex","free/qwen-3.8-max","APInex Free Qwen 3.8 Max",null,null,"unknown","unknown","unknown","unknown","unknown","unavailable","Live probe on 8 December 2026: this free/ model returned HTTP 402 on every APInex key, which requires a one-time $7 top-up or a subscription per account. Listed as unavailable until a live call succeeds."],
-  ["novita","apodex-1.1-mini","Apodex 1.1 Mini",262144,32768,"passed","passed","passed","unsupported","fast","ready","Public Novita model list on 11 November 2026: $0 input and $0 output. T1 rate limits refill, but the official RPM/TPM matrix did not render."],
+  ["novita","apodex-1.1-mini","Apodex 1.1 Mini",262144,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded 9 Dec 2026: no longer on Novita's public model list (its model page returns 404), and Novita's only free credit is a one-time new-user voucher, so it fails the recurring-free rule."],
   ["novita","ling-3.1-flash","Ling 3.1 Flash",1000000,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: billed from the account balance ($0.30 input and $0.90 output per million tokens on 11 November 2026), so it is not a free route and is removed from every FreeRouter alias."],
   // Hyperbolic (Phone verify: 60 RPM, $1 credit)
   ["hyperbolic","deepseek-v4.1-flash","DeepSeek V4.1 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Hyperbolic is billed per token from account balance after $1 credit. Removed from every FreeRouter alias."],
@@ -99,11 +99,11 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["inference","gemini-3.7-flash","Gemini 3.7 Flash",1048576,65536,"passed","passed","passed","passed","fast","unavailable","Excluded: Inference.net Pay as you go bills tokens from the account balance. Removed from every FreeRouter alias."],
   ["inference","deepseek-v4.1-flash","DeepSeek V4.1 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Inference.net Pay as you go bills tokens from the account balance. Removed from every FreeRouter alias."],
   ["inference","glm-5.3-flash","GLM 5.3 Flash",1048576,32768,"passed","passed","passed","unsupported","fast","unavailable","Excluded: Inference.net Pay as you go bills tokens from the account balance. Removed from every FreeRouter alias."],
-  // Azure OpenAI published Tier 0 GlobalStandard windows, reviewed 11 November 2026.
-  ["azure","gpt-4.1-mini","GPT-4.1 Mini",128000,16384,"passed","passed","passed","unsupported","fast","ready","Azure OpenAI tier 0 GlobalStandard, reviewed 11 November 2026: 200 RPM and 200,000 TPM. Free tier cannot request an increase."],
-  ["azure","gpt-5-mini","GPT-5 Mini",128000,16384,"passed","passed","passed","unsupported","fast","ready","Azure OpenAI tier 0 GlobalStandard, reviewed 11 November 2026: 500 RPM and 500,000 TPM. Free tier cannot request an increase."],
-  ["azure","o4-mini","o4 Mini",128000,16384,"passed","passed","passed","unsupported","fast","ready","Azure OpenAI tier 0 GlobalStandard, reviewed 11 November 2026: 100 RPM and 100,000 TPM. Free tier cannot request an increase."],
-  ["azure","text-embedding-3-small","Text Embedding 3 Small",8192,null,"unsupported","unsupported","unsupported","unsupported","fast","ready","Azure OpenAI tier 0 GlobalStandard, reviewed 11 November 2026: 1,000 requests per 10 seconds and 1,000,000 TPM."],
+  // Azure OpenAI. Excluded 9 December 2026: per-token billing with no recurring free allowance.
+  ["azure","gpt-4.1-mini","GPT-4.1 Mini",128000,16384,"passed","passed","passed","unsupported","fast","unavailable","Excluded 9 Dec 2026: Azure OpenAI bills every token with no recurring free allowance. Tier 0 is a throughput cap, not free use; the Azure free account needs a card for a one-time $200 credit."],
+  ["azure","gpt-5-mini","GPT-5 Mini",128000,16384,"passed","passed","passed","unsupported","fast","unavailable","Excluded 9 Dec 2026: Azure OpenAI bills every token with no recurring free allowance. Tier 0 is a throughput cap, not free use; the Azure free account needs a card for a one-time $200 credit."],
+  ["azure","o4-mini","o4 Mini",128000,16384,"passed","passed","passed","unsupported","fast","unavailable","Excluded 9 Dec 2026: Azure OpenAI bills every token with no recurring free allowance. Tier 0 is a throughput cap, not free use; the Azure free account needs a card for a one-time $200 credit."],
+  ["azure","text-embedding-3-small","Text Embedding 3 Small",8192,null,"unsupported","unsupported","unsupported","unsupported","fast","unavailable","Excluded 9 Dec 2026: Azure OpenAI bills every token with no recurring free allowance. Tier 0 is a throughput cap, not free use; the Azure free account needs a card for a one-time $200 credit."],
 ];
 
 export const MODEL_CATALOG: ModelProfile[] = rows.map(([provider, upstream, label, context, maxOutput, text, tools, schema, vision, latency, status, reason]) => ({
@@ -124,12 +124,7 @@ export const ALIASES: Record<string, string[]> = {
     "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
     "mistral/ministral-8b-2512",
     "mistral/ministral-14b-2512",
-    "groq/llama-3.1-8b-instant",
-    "groq/gpt-oss-20b",
-    "novita/apodex-1.1-mini",
-    "azure/gpt-4.1-mini",
-    "azure/gpt-5-mini",
-    "azure/o4-mini",
+    "groq/openai/gpt-oss-20b",
     "nvidia/nvidia/nemotron-3.5-bolt-e4b",
   ],
   "fr-code": [
@@ -142,7 +137,6 @@ export const ALIASES: Record<string, string[]> = {
     "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     "google/gemini-3.5-flash-lite",
     "google/gemini-3.1-flash-lite",
-    "novita/apodex-1.1-mini",
     "nvidia/poolside/laguna-xs-2.1",
   ],
   "fr-quality": [
@@ -156,9 +150,7 @@ export const ALIASES: Record<string, string[]> = {
     "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "openrouter/cohere/north-mini-code:free",
     "matilda/matilda",
-    "groq/gpt-oss-120b",
-    "groq/llama-3.3-70b-versatile",
-    "azure/gpt-4.1-mini",
+    "groq/openai/gpt-oss-120b",
   ],
   // Vision is restricted to bindings whose image request was explicitly verified.
   "fr-vision": [

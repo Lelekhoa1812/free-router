@@ -40,7 +40,7 @@ describe("quota configuration", () => {
     expect(result.config.providers.openrouter.limits).toMatchObject({ rpm: 20, rpd: 50 });
     expect(result.config.providers.mistral).toMatchObject({ scope: "model", limits: { rpm: 5 } });
     expect(result.config.providers.tokenharbor).toMatchObject({ scope: "group", timeZone: "UTC", limits: { rpm: 20 } });
-    expect(result.config.providers.groq).toMatchObject({ scope: "model", limits: { rpm: 30 }, models: { "groq/gpt-oss-20b": { rpd: 1_000, tpm: 8_000, tpd: 200_000 } } });
+    expect(result.config.providers.groq).toMatchObject({ scope: "model", limits: { rpm: 30 }, models: { "groq/openai/gpt-oss-20b": { rpd: 1_000, tpm: 8_000, tpd: 200_000 } } });
     expect(result.config.providers.novita).toMatchObject({ scope: "model", limits: {} });
     expect(result.config.providers.hyperbolic).toMatchObject({ scope: "group", limits: { rpm: 60 } });
     expect(result.config.providers.inference).toMatchObject({ scope: "group", limits: { rpm: 30 } });

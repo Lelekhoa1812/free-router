@@ -32,7 +32,7 @@ async function testOrcaModel(model) {
 }
 
 async function main() {
-  await testOrcaModel('orcarouter/free');
+  await testOrcaModel('deepseek/deepseek-v4.1-flash-free');
 }
 
 main().catch(console.error);
