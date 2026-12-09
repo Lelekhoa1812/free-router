@@ -146,7 +146,7 @@ Request fields: `model` (required), `prompt` (required, at most 2048 characters)
 
 The response follows the OpenAI images shape with one image: `{"created": <unix seconds>, "data": [{"b64_json": "<base64 JPEG>"}]}`. FreeRouter does not host images, so `url` output is not offered. Responses carry `x-freerouter-resolved-model` and `x-freerouter-account-slot`. Requests rotate across healthy Cloudflare slots with the shared failover rules, and each slot needs an API token and account ID set on the Providers page. Discovery is `GET /v1/models?type=image`.
 
-Live checks on 9 December 2026 (one slot, 4 live tests): FLUX.1 Schnell returned a 1024x1024 JPEG in about 4 s, FLUX.2 Klein 9B returned JPEGs at 512x512 and 256x256 (1920x1080 rendered as 1920x1072, because sides are rounded to multiples of 16), and FLUX.2 Dev returned a 512x512 JPEG in about 7 s. Invalid input returned `400` and an unknown model path `400 not_found`. Cloudflare does not publish a text-to-video model in its catalogue, so no video route exists.
+Live checks on 9 December 2026 (slot 6 for the four live tests; all six configured slots list models and run FLUX.1 Schnell): FLUX.1 Schnell returned a 1024x1024 JPEG in about 4 s, FLUX.2 Klein 9B returned JPEGs at 512x512 and 256x256 (1920x1080 rendered as 1920x1072, because sides are rounded to multiples of 16), and FLUX.2 Dev returned a 512x512 JPEG in about 7 s. Invalid input returned `400` and an unknown model path `400 not_found`. Cloudflare does not publish a text-to-video model in its catalogue, so no video route exists.
 
 ## Provider profiles and known behavior
 
