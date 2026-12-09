@@ -27,6 +27,20 @@ describe("model registry",()=>{
     expect(ALIASES["fr-code"]).not.toContain("mistral/ministral-8b-2512");
     expect(ALIASES["fr-code"]).not.toContain("mistral/ministral-14b-2512");
   });
+  it("keeps account-balance models out of every alias and public discovery",()=>{
+    const balanceBilled=MODEL_CATALOG.filter(m=>m.provider==="inference"||m.id==="novita/ling-3.1-flash");
+    expect(balanceBilled.length).toBeGreaterThan(0);
+    for(const model of balanceBilled){
+      expect(model.status,model.id).toBe("unavailable");
+      expect(Object.values(ALIASES).flat(),model.id).not.toContain(model.id);
+      expect(publicModels().map(m=>m.id),model.id).not.toContain(model.id);
+    }
+  });
+  it("ranks free-tier models first in fr-code and keeps Laguna XS 2.1 as its last fallback",()=>{
+    expect(ALIASES["fr-code"][0]).toBe("google/gemini-3.6-flash");
+    expect(ALIASES["fr-code"].at(-1)).toBe("nvidia/poolside/laguna-xs-2.1");
+    expect(ALIASES["fr-code"].indexOf("nvidia/poolside/laguna-xs-2.1")).toBe(ALIASES["fr-code"].length-1);
+  });
   it("does not publish unavailable, restricted, or experimental candidates",()=>{const listed=new Set(publicModels().map(m=>m.id));for(const model of MODEL_CATALOG.filter(m=>m.status!=="ready"||m.text!=="passed"))expect(listed.has(model.id)).toBe(false)});
   it("keeps Jev out of the default chat model list",()=>{expect(publicModels().some(m=>m.id.startsWith("jev/"))).toBe(false)});
   it("keeps explicitly removed models out of the registry and routing aliases",()=>{
