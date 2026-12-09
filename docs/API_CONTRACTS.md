@@ -208,7 +208,7 @@ MyMemory reports every error with HTTP 200, so FreeRouter reads `responseStatus`
 | HTTP 429 | `429 rate_limit_exceeded` with the upstream Retry-After |
 | HTTP 5xx, unreadable or empty body | `503 provider_unavailable` or `502 invalid_upstream_response` |
 
-Other errors: `429 rate_limit_exceeded` when admission (30 calls a minute, two in flight, shared across the gateway) or the quota ledger refuses; `503 dependency_unavailable` when Redis or the ledger is unreachable; `504 gateway_timeout` past the 50-second deadline; `499 client_closed_request` when the caller disconnects, after which no further texts are sent. Texts translated before a failure still count against the quota. Quota defaults are 30 requests a minute and 5,000 characters a day (kept as tokens); raise `tpd` to 50,000 in `QUOTA_CONFIG_JSON` when `MYMEMORY_CONTACT_EMAIL` is set.
+Other errors: `429 rate_limit_exceeded` when the key's admission window is full, or when MyMemory's admission (30 calls a minute and two in flight, counted per text across the gateway) or the quota ledger refuses; `503 dependency_unavailable` when Redis or the ledger is unreachable; `504 gateway_timeout` past the 50-second deadline; `499 client_closed_request` when the caller disconnects, after which no further texts are sent. Texts translated before a failure, and a text whose call timed out or was abandoned after it was sent, still count against the quota. Quota defaults are 30 requests a minute and 5,000 characters a day (kept as tokens); raise `tpd` to 50,000 in `QUOTA_CONFIG_JSON` when `MYMEMORY_CONTACT_EMAIL` is set.
 
 MyMemory's terms allow automated API access, forbid sending more than one paragraph at once, reselling the service as it is, and working around the usage limits. Discovery is `GET /v1/models?type=translation`.
 
@@ -231,7 +231,9 @@ Routing: slots rotate across healthy Exa keys (`EXA_API_KEY_<n>`), with up to th
 | 403 `PROHIBITED_CONTENT`, `CONTENT_FILTER_ERROR` | unchanged; no failover | `400 content_filtered` |
 | 5xx, 504, timeout, unreadable body | benched for 30 seconds | `503 provider_unavailable`, `504 gateway_timeout` or `502` |
 
-Other errors: `429 rate_limit_exceeded` when the key's or gateway's admission window is full or every slot is busy; `503 model_unavailable` when no healthy slot is configured; `503 dependency_unavailable` when MongoDB or Redis is unreachable; `499 client_closed_request` when the caller disconnects.
+While every usable slot is benched, later requests are not sent to Exa: they get `429 provider_quota_exhausted` when every bench is for spent credit, otherwise `429 rate_limit_exceeded`, with Retry-After set to the earliest bench (at most one hour). When credit and rate-limit failures mix in one request, Retry-After follows the rate limit, not the monthly reset. Discovery hides `exa/search` while no slot can serve.
+
+Other errors: `429 rate_limit_exceeded` when the key's or gateway's admission window is full or every slot is busy; `503 model_unavailable` when no slot is configured or every slot is rejected or paused; `503 dependency_unavailable` when MongoDB or Redis is unreachable; `499 client_closed_request` when the caller disconnects. A failed health-record write never turns a completed search into an error.
 
 Exa's Starter plan gives each account $10 of credit a month, reset on the 1st, with no payment method; an `auto` search of up to 10 results costs about $0.007 and highlights and text cost nothing extra on `/search`, so one account covers about 1,400 searches a month. Quota defaults are 60 requests a minute and 45 a day, shared across slots unless `QUOTA_CONFIG_JSON` defines per-slot groups. A key is checked on the Providers page with `GET https://api.exa.ai/websets/v0/teams/me`, which has no listed price and proves the key is valid but not that its balance is above zero.
 

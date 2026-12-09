@@ -230,11 +230,12 @@ async function moderateOne(input: {
       usage = { total: value.operations };
       outcome = "completed";
       const finished = new Date();
-      await (await getDb()).collection<any>("credential_health").updateOne(
+      // A health write that fails must not turn a completed (and counted) check into an error.
+      await getDb().then((db) => db.collection<any>("credential_health").updateOne(
         { provider: "sightengine", fingerprint: credential.fingerprint },
         { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream, updatedAt: finished }, $unset: { cooldownUntil: "", lastErrorStatus: "" } },
         { upsert: true },
-      ).catch(() => undefined);
+      )).catch(() => undefined);
       return { ok: true, value };
     } catch (error) {
       if (error instanceof ModerationProviderError) {
@@ -277,7 +278,7 @@ async function markCredential(fingerprint: string, error: ModerationProviderErro
   const update: Record<string, unknown> = { lastErrorStatus: error.status, lastErrorCode: error.code, updatedAt: now };
   if (error.invalidCredential) update.authStatus = "invalid";
   if (error.benchSeconds) update.cooldownUntil = new Date(Date.now() + error.benchSeconds * 1_000);
-  await (await getDb()).collection<any>("credential_health").updateOne({ provider: "sightengine", fingerprint }, { $set: update }, { upsert: true }).catch(() => undefined);
+  await getDb().then((db) => db.collection<any>("credential_health").updateOne({ provider: "sightengine", fingerprint }, { $set: update }, { upsert: true })).catch(() => undefined);
 }
 
 async function recordModeration(input: { requestId: string; clientId: string; model: ModerationModelProfile; startedAt: number; status: string; upstreamStatus?: number; operations: number }) {

@@ -11,6 +11,7 @@ describe("translation request validation", () => {
     expect(validateTranslationBody({ input: "hi", target: "fr" })).toMatchObject({ error: { code: "invalid_language", param: "source" } });
     expect(validateTranslationBody({ input: "hi", source: "english", target: "fr" })).toMatchObject({ error: { param: "source" } });
     expect(validateTranslationBody({ input: "hi", source: "en", target: "en" })).toMatchObject({ error: { param: "target" } });
+    expect(validateTranslationBody({ input: "hi", source: "en-GB-oxendict", target: "fr" })).toMatchObject({ error: { code: "invalid_language", param: "source" } });
   });
 
   it("measures the 500-character limit in code points, as MyMemory does", () => {

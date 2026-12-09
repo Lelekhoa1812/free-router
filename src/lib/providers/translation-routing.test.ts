@@ -34,15 +34,35 @@ beforeEach(() => {
 });
 
 describe("keyless translation dispatch", () => {
-  it("translates each text in order, reserves and settles characters, and records the request", async () => {
+  it("admits the request once and each MyMemory call separately, reserving and settling its characters", async () => {
     const result = await run(["Hello", "Thank you"]);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.results.map((item) => item.text)).toEqual(["fr:Hello", "fr:Thank you"]);
-    expect(mocks.checkAdmission.mock.calls[0][2]).toEqual({ providerPerMinute: 30, bindingPerMinute: 30, providerConcurrency: 2 });
-    expect(mocks.reserveQuota.mock.calls[0][0]).toMatchObject({ slot: 0, estimate: 14 });
-    expect(mocks.settleQuota).toHaveBeenCalledWith({ id: "q" }, { outcome: "completed", usage: { total: 14 } });
-    expect(mocks.releaseAdmission).toHaveBeenCalledOnce();
+    expect(mocks.checkAdmission.mock.calls[0][0]).toEqual(["global", "client:k1"]);
+    expect(mocks.checkAdmission.mock.calls.slice(1).map((call) => [call[0], call[2]])).toEqual([
+      [["provider:mymemory:account:keyless", "binding:mymemory/translate:keyless"], { providerPerMinute: 30, bindingPerMinute: 30, providerConcurrency: 2 }],
+      [["provider:mymemory:account:keyless", "binding:mymemory/translate:keyless"], { providerPerMinute: 30, bindingPerMinute: 30, providerConcurrency: 2 }],
+    ]);
+    expect(mocks.reserveQuota.mock.calls.map((call) => call[0].estimate)).toEqual([5, 9]);
+    expect(mocks.settleQuota.mock.calls.map((call) => call[1])).toEqual([{ outcome: "completed", usage: { total: 5 } }, { outcome: "completed", usage: { total: 9 } }]);
+    expect(mocks.releaseAdmission).toHaveBeenCalledTimes(3);
     expect(mocks.inserts.at(-1)).toMatchObject({ status: "completed", provider: "mymemory", protocol: "translation", usage: { total: 14 } });
+  });
+
+  it("keeps a timed-out call's characters as used, since MyMemory has most likely counted them", async () => {
+    const timeout = new Error("timed out");
+    timeout.name = "TimeoutError";
+    mocks.translateMyMemory.mockRejectedValue(timeout);
+    const result = await run(["Hello"]);
+    if (!result.ok) expect(result.response.status).toBe(504);
+    expect(mocks.settleQuota).toHaveBeenCalledWith({ id: "q" }, { outcome: "completed", usage: { total: 5 } });
+  });
+
+  it("records a request whose later text was refused by admission after earlier texts were translated", async () => {
+    mocks.checkAdmission.mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: false, retryAfter: 5 });
+    const result = await run(["Hello", "World"]);
+    if (!result.ok) expect(result.response.status).toBe(429);
+    expect(mocks.inserts.at(-1)).toMatchObject({ status: "failed", upstreamStatus: 429, usage: { total: 5 } });
   });
 
   it("fails fast while MyMemory's quota is marked exhausted, without admission or a call", async () => {
@@ -66,7 +86,7 @@ describe("keyless translation dispatch", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(429);
     expect(mocks.set).toHaveBeenCalledWith(MYMEMORY_EXHAUSTED_KEY, "1", { ex: 7_200 });
-    expect(mocks.settleQuota).toHaveBeenCalledWith({ id: "q" }, { outcome: "completed", usage: { total: 5 } });
+    expect(mocks.settleQuota.mock.calls.map((call) => call[1])).toEqual([{ outcome: "completed", usage: { total: 5 } }, { outcome: "failed", usage: { total: 0 } }]);
     expect(mocks.inserts.at(-1)).toMatchObject({ status: "failed", upstreamStatus: 429 });
   });
 
@@ -78,7 +98,7 @@ describe("keyless translation dispatch", () => {
     expect(mocks.settleQuota).toHaveBeenCalledWith({ id: "q" }, { outcome: "failed", usage: { total: 0 } });
   });
 
-  it("returns 429 when admission or the gateway quota refuses, and 503 when routing state is down", async () => {
+  it("returns 429 when admission or the gateway quota refuses, and 503 when routing state is down, without recording", async () => {
     mocks.checkAdmission.mockResolvedValueOnce({ allowed: false, retryAfter: 4 });
     let result = await run(["Hello"]);
     if (!result.ok) expect(result.response.status).toBe(429);
@@ -89,6 +109,7 @@ describe("keyless translation dispatch", () => {
     result = await run(["Hello"]);
     if (!result.ok) expect(result.response.status).toBe(503);
     expect(mocks.translateMyMemory).not.toHaveBeenCalled();
+    expect(mocks.inserts).toHaveLength(0);
   });
 
   it("returns 504 without calling MyMemory when the deadline has nearly passed, and 499 when the caller left", async () => {

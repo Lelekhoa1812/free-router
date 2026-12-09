@@ -20,7 +20,9 @@ export function codePoints(text: string) {
 /** Accepts `en`, `EN`, `en-gb` and `en-GB`, and returns the canonical `en` or `en-GB` form. */
 export function normalizeLanguage(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const [lang, region] = value.trim().split("-");
+  const parts = value.trim().split("-");
+  if (parts.length > 2) return null;
+  const [lang, region] = parts;
   const canonical = region === undefined ? lang.toLowerCase() : `${lang.toLowerCase()}-${region.toUpperCase()}`;
   return LANGUAGE.test(canonical) ? canonical : null;
 }

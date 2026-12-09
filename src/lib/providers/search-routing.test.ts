@@ -58,8 +58,8 @@ describe("Exa search dispatch", () => {
     expect(mocks.releaseAdmission).toHaveBeenCalledTimes(2);
   });
 
-  it("skips paused, invalid and cooling slots, and returns 503 when none is left", async () => {
-    mocks.health = [{ fingerprint: "fp1", authStatus: "invalid" }, { fingerprint: "fp2", cooldownUntil: new Date(Date.now() + 60_000) }];
+  it("skips paused and invalid slots, and returns 503 when none is left", async () => {
+    mocks.health = [{ fingerprint: "fp1", authStatus: "invalid" }, { fingerprint: "fp2", paused: true }];
     const result = await run();
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(503);
@@ -90,6 +90,35 @@ describe("Exa search dispatch", () => {
     mocks.searchExa.mockRejectedValueOnce(classifyExaError(401, { tag: "INVALID_API_KEY" })).mockResolvedValueOnce(ok);
     expect((await run()).ok).toBe(true);
     expect(mocks.updates.find((entry) => entry.filter.fingerprint === "fp1")!.update.$set.authStatus).toBe("invalid");
+  });
+
+  it("tells the caller when to return once every slot is benched for spent credit, instead of 503", async () => {
+    const until = new Date(Date.now() + 7_200_000);
+    mocks.health = [{ fingerprint: "fp1", cooldownUntil: until, lastErrorCode: "upstream_quota_exhausted" }, { fingerprint: "fp2", cooldownUntil: until, lastErrorCode: "upstream_quota_exhausted" }];
+    const result = await run();
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(429);
+      expect(result.response.headers.get("retry-after")).toBe("3600");
+      expect((await result.response.json()).error.code).toBe("provider_quota_exhausted");
+    }
+    mocks.health = [{ fingerprint: "fp1", cooldownUntil: new Date(Date.now() + 9_000), lastErrorCode: "rate_limit_exceeded" }, { fingerprint: "fp2", authStatus: "invalid" }];
+    const cooling = await run();
+    if (!cooling.ok) {
+      expect(cooling.response.status).toBe(429);
+      expect(Number(cooling.response.headers.get("retry-after"))).toBeLessThanOrEqual(9);
+    }
+    expect(mocks.searchExa).not.toHaveBeenCalled();
+  });
+
+  it("uses the short rate-limit wait, not the monthly reset, when only some slots are out of credit", async () => {
+    mocks.searchExa.mockRejectedValueOnce(classifyExaError(402, { tag: "NO_MORE_CREDITS" })).mockRejectedValueOnce(classifyExaError(429, { tag: "RATE_LIMIT_EXCEEDED" }, "2"));
+    const result = await run();
+    if (!result.ok) {
+      expect(result.response.status).toBe(429);
+      expect(result.response.headers.get("retry-after")).toBe("2");
+      expect((await result.response.json()).error.code).toBe("rate_limit_exceeded");
+    }
   });
 
   it("returns a refused query at once without trying another slot", async () => {

@@ -59,6 +59,23 @@ function unavailable(requestId: string, message: string, code: string): { ok: fa
   return { ok: false, response: jsonError(503, message, code, requestId, null, 60) };
 }
 
+/**
+ * When no slot is usable only because every usable slot is benched, the caller is told when to come
+ * back: 429 provider_quota_exhausted when every bench is for spent credit, otherwise 429 with the
+ * earliest bench. Null when some slot is unusable for another reason (invalid key, paused).
+ */
+function benchedResponse(requestId: string, credentials: ProviderCredential[], health: Map<string, any>, now: number): { ok: false; response: Response } | null {
+  const usable = credentials.filter((credential) => !health.get(credential.fingerprint)?.paused && health.get(credential.fingerprint)?.authStatus !== "invalid");
+  if (!usable.length) return null;
+  const until = usable.map((credential) => new Date(health.get(credential.fingerprint)?.cooldownUntil ?? 0).getTime());
+  if (until.some((time) => !(time > now))) return null;
+  const retryAfter = Math.min(3_600, Math.max(1, Math.ceil((Math.min(...until) - now) / 1_000)));
+  const spent = usable.every((credential) => health.get(credential.fingerprint)?.lastErrorCode === "upstream_quota_exhausted");
+  return spent
+    ? { ok: false, response: jsonError(429, "Exa's free monthly balance is used up on every available slot.", "provider_quota_exhausted", requestId, null, retryAfter) }
+    : { ok: false, response: jsonError(429, "Every Exa slot is cooling down after an error.", "rate_limit_exceeded", requestId, null, retryAfter) };
+}
+
 export function searchPayload(model: SearchModelProfile, value: SearchResponse) {
   return {
     object: "search",
@@ -111,7 +128,7 @@ export async function dispatchExaSearch(input: {
     const h = health.get(credential.fingerprint);
     return !h?.paused && h?.authStatus !== "invalid" && !coolingDown(h?.cooldownUntil, now);
   });
-  if (!candidates.length) return unavailable(requestId, "No healthy Exa slot is currently available.", "model_unavailable");
+  if (!candidates.length) return benchedResponse(requestId, credentials, health, now) ?? unavailable(requestId, "No healthy Exa slot is currently available.", "model_unavailable");
 
   const requestScopes = ["global", `client:${clientId}`];
   const requestLease = `${requestId}:${model.id}`;
@@ -179,11 +196,12 @@ async function searchOnSlots(input: {
       const value = await searchExa({ request, apiKey: credential.secret, signal: input.signal ? AbortSignal.any([timeout, input.signal]) : timeout });
       outcome = "completed";
       const finished = new Date();
-      await (await getDb()).collection<any>("credential_health").updateOne(
+      // A health write that fails must not turn a completed (and billed) search into an error.
+      await getDb().then((db) => db.collection<any>("credential_health").updateOne(
         { provider: "exa", fingerprint: credential.fingerprint },
-        { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream, updatedAt: finished }, $unset: { cooldownUntil: "", lastErrorStatus: "" } },
+        { $set: { authStatus: "healthy", lastSuccessAt: finished, lastSuccessModel: model.upstream, updatedAt: finished }, $unset: { cooldownUntil: "", lastErrorStatus: "", lastErrorCode: "" } },
         { upsert: true },
-      ).catch(() => undefined);
+      )).catch(() => undefined);
       return { ok: true, value };
     } catch (error) {
       if (error instanceof SearchProviderError) {
@@ -215,7 +233,9 @@ async function searchOnSlots(input: {
   const status = failures.some((failure) => failure.status === 429) ? 429
     : failures.some((failure) => failure.status === 504) ? 504
     : failures.some((failure) => failure.status >= 500) ? 503 : 502;
-  const retryAfter = Math.max(1, ...failures.map((failure) => failure.retryAfter || 30));
+  // A spent balance waits for the monthly reset; any other failure, such as a 2 s rate limit on another slot, sets the wait.
+  const waits = (quotaExhausted ? failures : failures.filter((failure) => failure.code !== "upstream_quota_exhausted")).map((failure) => failure.retryAfter || 30);
+  const retryAfter = Math.max(1, quotaExhausted ? Math.max(...waits) : Math.min(...waits));
   const message = status === 429 ? (quotaExhausted ? "Exa's free monthly balance is used up on every available slot." : "Exa is rate limited for this gateway.")
     : status === 504 ? "Search provider request timed out."
     : status === 503 ? "Search provider is temporarily unavailable."
@@ -229,7 +249,7 @@ async function markCredential(fingerprint: string, error: SearchProviderError) {
   const update: Record<string, unknown> = { lastErrorStatus: error.status, lastErrorCode: error.code, updatedAt: now };
   if (error.invalidCredential) update.authStatus = "invalid";
   if (error.benchSeconds) update.cooldownUntil = new Date(Date.now() + error.benchSeconds * 1_000);
-  await (await getDb()).collection<any>("credential_health").updateOne({ provider: "exa", fingerprint }, { $set: update }, { upsert: true }).catch(() => undefined);
+  await getDb().then((db) => db.collection<any>("credential_health").updateOne({ provider: "exa", fingerprint }, { $set: update }, { upsert: true })).catch(() => undefined);
 }
 
 async function recordSearch(input: { requestId: string; clientId: string; model: SearchModelProfile; startedAt: number; status: string; upstreamStatus?: number; results: number }) {

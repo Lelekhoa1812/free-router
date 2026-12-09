@@ -31,13 +31,20 @@ export function availablePublicTranslationModels() {
   return TRANSLATION_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
 }
 
-/** A search model is listed only while at least one Exa slot is not paused or rejected. */
+/** A search model is listed only while at least one Exa slot is not paused, rejected or out of monthly credit. */
 export async function availablePublicSearchModels() {
   const credentials = await getProviderCredentials("exa");
   if (!credentials.length) return [];
   const rows = await (await getDb()).collection<any>("credential_health").find({ provider: "exa", fingerprint: { $in: credentials.map((credential) => credential.fingerprint) } }).toArray();
   const health = new Map(rows.map((row) => [row.fingerprint, row]));
-  if (!credentials.some((credential) => !health.get(credential.fingerprint)?.paused && health.get(credential.fingerprint)?.authStatus !== "invalid")) return [];
-  const now = Math.floor(Date.now() / 1000);
+  const nowMs = Date.now();
+  // A slot benched for a spent monthly balance cannot serve until the 1st, so it does not keep the model listed.
+  const serving = credentials.some((credential) => {
+    const h = health.get(credential.fingerprint);
+    const spent = h?.lastErrorCode === "upstream_quota_exhausted" && h?.cooldownUntil && new Date(h.cooldownUntil).getTime() > nowMs;
+    return !h?.paused && h?.authStatus !== "invalid" && !spent;
+  });
+  if (!serving) return [];
+  const now = Math.floor(nowMs / 1000);
   return SEARCH_MODELS.filter((model) => model.status === "ready").map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label }));
 }
