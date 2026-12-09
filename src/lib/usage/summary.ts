@@ -86,7 +86,7 @@ function accumulators(): Document {
   };
   for (const field of TOKEN_FIELDS) {
     const path = `$tokens.${field}`;
-    const numeric = { $eq: [{ $type: path }, "number"] };
+    const numeric = { $isNumber: path };
     accumulated[field] = { $sum: { $cond: [numeric, path, 0] } };
     accumulated[`${field}Known`] = { $sum: { $cond: [numeric, 1, 0] } };
   }
