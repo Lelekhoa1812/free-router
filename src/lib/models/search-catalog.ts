@@ -40,7 +40,7 @@ export const SEARCH_MODELS: SearchModelProfile[] = [
     upstream: "web",
     label: "Firecrawl web search",
     status: "ready",
-    evidence: "Request body and response mapping verified live on 10 December 2026 through Firecrawl's keyless tier (limit, includeDomains, custom date range, highlights on and off, two credits a search); a bogus key returned the documented 401. Not yet run with a Firecrawl key: save one on the Providers page, then run the FREEROUTER_LIVE_FIRECRAWL suite. Free plan: 1,000 credits a month, no card, no pay-as-you-go; page text is not offered because every page read costs a credit.",
+    evidence: "Request body and response mapping verified live on 10 December 2026 through Firecrawl's keyless tier (limit, includeDomains, custom date range, highlights on and off, two credits a search); a bogus key returned the documented 401. Live probe 10 December 2026 with six Firecrawl keys: the credit-usage check and one two-credit search passed on every slot (FREEROUTER_LIVE_FIRECRAWL suite, 16/16). Free plan: 1,000 credits a month, no card, no pay-as-you-go; page text is not offered because every page read costs a credit.",
   },
 ];
 
