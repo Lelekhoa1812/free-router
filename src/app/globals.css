@@ -276,3 +276,5 @@ tr:last-child td { border-bottom: none; }
 .lab-compare-grid{display:grid;gap:12px;overflow-x:auto}
 .lab-compare-column h3{font-size:13px}
 @media (max-width:900px){.lab-modes,.lab-depth{grid-template-columns:1fr}.lab-compare-inputs{grid-template-columns:1fr}.lab-compare-grid{grid-template-columns:1fr!important}}
+.lab-quote{display:block;border-left:2px solid #3b4a4f;padding-left:8px;margin-top:4px;font-style:italic}
+.lab-quote::before,.lab-quote::after{content:none}

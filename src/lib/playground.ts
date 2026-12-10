@@ -190,10 +190,16 @@ export function compareSearchRuns(runs: CompareRun[]) {
 }
 
 /** Turns [n] citations into links to their sources; a number with no source is left as plain text. */
-export function linkCitations(report: string, sources: { id: number; url: string }[]): string {
+/**
+ * Turns [n] markers into links to the source. When a verified quote from that source is given, it becomes the
+ * link's title, so hovering a citation shows the words on the page that back it.
+ */
+export function linkCitations(report: string, sources: { id: number; url: string }[], quotes?: Map<number, string>): string {
   const byId = new Map(sources.map((source) => [source.id, source.url]));
   return report.replace(/\[(\d{1,3})\](?!\()/g, (match, id) => {
     const url = byId.get(Number(id));
-    return url && /^https?:\/\//.test(url) ? `[[${id}]](${url})` : match;
+    if (!url || !/^https?:\/\//.test(url)) return match;
+    const quote = quotes?.get(Number(id))?.replace(/["\\\r\n]+/g, " ").replace(/[()]/g, "").replace(/\s+/g, " ").trim();
+    return quote ? `[[${id}]](${url} "“${quote}”")` : `[[${id}]](${url})`;
   });
 }

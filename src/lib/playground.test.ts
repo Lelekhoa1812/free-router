@@ -169,5 +169,6 @@ describe("search lab helpers", () => {
 
   it("links citations to known sources only", () => {
     expect(linkCitations("A [1] and [9] and [link](https://x.test).", [{ id: 1, url: "https://a.test" }])).toBe("A [[1]](https://a.test) and [9] and [link](https://x.test).");
+    expect(linkCitations("A [1].", [{ id: 1, url: "https://a.test" }], new Map([[1, 'He said "go" (twice)\nthen left']]))).toBe('A [[1]](https://a.test "“He said go twice then left”").');
   });
 });

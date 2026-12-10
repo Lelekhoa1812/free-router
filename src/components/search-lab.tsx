@@ -190,6 +190,8 @@ type AgentState = {
   metrics: any;
   stopReason?: string;
   degraded?: { code: string; detail: string }[];
+  /** Facts whose quote was found on the page, from the final event. */
+  notes?: { sourceId: number; fact: string; quote: string }[];
   draftChars?: number;
 };
 const LAST_RUN_KEY = "freerouter:research:last-run";
@@ -258,7 +260,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
     if (event === "draft") { setState((current) => ({ ...current, draftChars: data.chars })); log({ kind: "draft", text: data.revision ? `Revised report · ${data.chars.toLocaleString()} characters` : `Draft report · ${data.chars.toLocaleString()} characters` }, at); }
     if (event === "review") { setState((current) => ({ ...current, review: data.review })); log({ kind: "review", text: `Review: ${data.review.verdict}${data.review.score ? ` · score ${data.review.score}/10` : ""} · ${data.review.issues.length + data.review.mechanical.length} issue${data.review.issues.length + data.review.mechanical.length === 1 ? "" : "s"}`, tone: data.review.verdict === "pass" ? "ok" : "warn" }, at); }
     if (event === "final") {
-      setState((current) => ({ ...current, report: data.report, sources: data.sources, coverage: data.coverage, review: data.review, metrics: data.metrics, stopReason: data.stopReason, degraded: data.degraded ?? [] }));
+      setState((current) => ({ ...current, report: data.report, sources: data.sources, coverage: data.coverage, review: data.review, metrics: data.metrics, stopReason: data.stopReason, degraded: data.degraded ?? [], notes: Array.isArray(data.notes) ? data.notes.map((note: any) => ({ sourceId: note.sourceId, fact: note.fact, quote: note.quote })) : [] }));
       log({ kind: "final", text: `Finished: ${data.stopReason}`, tone: "ok" }, at);
       setPhase(data.report ? "Research completed" : data.stopReason);
       if (!data.report) setError(data.stopReason);
@@ -300,7 +302,13 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
   }
 
   const cited = useMemo(() => new Set([...state.report.matchAll(/\[(\d{1,3})\]/g)].map((match) => Number(match[1]))), [state.report]);
-  const linked = useMemo(() => linkCitations(state.report, state.sources), [state.report, state.sources]);
+  // Like Jina DeepSearch's url_citation annotations: every citation carries the exact words on the page behind it.
+  const quotesBySource = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const note of state.notes ?? []) if (note.quote) map.set(note.sourceId, [...(map.get(note.sourceId) ?? []), note.quote]);
+    return map;
+  }, [state.notes]);
+  const linked = useMemo(() => linkCitations(state.report, state.sources, new Map([...quotesBySource].map(([id, quotes]) => [id, quotes[0]]))), [state.report, state.sources, quotesBySource]);
   const preset = RESEARCH_DEPTHS[depth];
   const metrics = state.metrics;
 
@@ -344,7 +352,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
       <div className="answer-panel">
         <div className="answer-panel-head"><div className="lab-view" role="tablist" aria-label="Research output"><button role="tab" aria-selected={view === "report"} className={view === "report" ? "active" : ""} onClick={() => setView("report")}>Report</button><button role="tab" aria-selected={view === "sources"} className={view === "sources" ? "active" : ""} onClick={() => setView("sources")}>Sources {state.sources.length ? `(${state.sources.length})` : ""}</button><button role="tab" aria-selected={view === "timeline"} className={view === "timeline" ? "active" : ""} onClick={() => setView("timeline")}>Timeline {state.timeline.length ? `(${state.timeline.length})` : ""}</button></div>{state.report && view === "report" && <button className="text-button" onClick={() => void copyReport()}>{copied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy with sources</>}</button>}</div>
         {view === "report" ? (state.report ? <MarkdownPreview content={linked} untrusted /> : <div className="markdown-empty">{busy ? (state.draftChars ? "Finishing the report…" : "The cited report will appear here when the rounds finish.") : "Start a research run to get a cited report."}</div>)
-          : view === "sources" ? (state.sources.length ? <ol className="lab-sources">{state.sources.map((source) => <li key={source.id} className={cited.has(source.id) ? "cited" : ""}><span className="rerank-rank">[{source.id}]</span><span className="search-result-body"><a href={source.url} target="_blank" rel="noopener noreferrer nofollow">{source.title}</a><small>{hostOf(source.url)} · round {source.round} · {source.searchModel} · {source.status === "read" ? `read ${source.chars?.toLocaleString()} chars${source.readSource === "provider" ? " (provider text)" : ""}` : source.status === "read_failed" ? `not read: ${source.readError}` : "snippet only"}{cited.has(source.id) ? " · cited" : ""}</small>{source.snippet && <span className="search-highlight">{source.snippet.length > 280 ? `${source.snippet.slice(0, 280)}…` : source.snippet}</span>}</span></li>)}</ol> : <div className="markdown-empty">Sources appear as the searches return.</div>)
+          : view === "sources" ? (state.sources.length ? <ol className="lab-sources">{state.sources.map((source) => <li key={source.id} className={cited.has(source.id) ? "cited" : ""}><span className="rerank-rank">[{source.id}]</span><span className="search-result-body"><a href={source.url} target="_blank" rel="noopener noreferrer nofollow">{source.title}</a><small>{hostOf(source.url)} · round {source.round} · {source.searchModel} · {source.status === "read" ? `read ${source.chars?.toLocaleString()} chars${source.readSource === "provider" ? " (provider text)" : ""}` : source.status === "read_failed" ? `not read: ${source.readError}` : "snippet only"}{cited.has(source.id) ? " · cited" : ""}</small>{quotesBySource.get(source.id)?.length ? quotesBySource.get(source.id)!.slice(0, 3).map((quote, index) => <q key={index} className="search-highlight lab-quote">{quote}</q>) : source.snippet && <span className="search-highlight">{source.snippet.length > 280 ? `${source.snippet.slice(0, 280)}…` : source.snippet}</span>}</span></li>)}</ol> : <div className="markdown-empty">Sources appear as the searches return.</div>)
             : (state.timeline.length ? <ol className="lab-timeline">{state.timeline.map((item, index) => <li key={index} className={`${item.kind} ${item.tone || ""}`}><time>{(item.at / 1000).toFixed(1)}s</time><span className="lab-kind">{item.kind}</span><span>{item.text}</span></li>)}</ol> : <div className="markdown-empty">Each planning, search, read and review step is listed here as it happens.</div>)}
       </div>
       {state.requestId && <div className="run-route"><span>Request ID</span><b className="mono">{state.requestId}</b></div>}
