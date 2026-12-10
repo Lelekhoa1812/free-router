@@ -38,7 +38,8 @@ export async function claimPace(key:string, intervalMs:number) {
   const script="if redis.call('SET',KEYS[1],'1','NX','PX',ARGV[1]) then return 0 end;local t=redis.call('PTTL',KEYS[1]);if t<0 then return 1 end;return t";
   return Math.max(0, Number(await redis.eval(script,[key],[String(intervalMs)])));
 }
-export async function releaseAdmission(scopes:string[],leaseId:string){const redis=getRedis();await Promise.all(coordinationKeys(scopes).map(k=>redis.zrem(k,leaseId)));}
+/** Frees a request's concurrency leases in one round trip: one command against the monthly Redis allowance, not one per lease. */
+export async function releaseAdmission(scopes:string[],leaseId:string){const keys=coordinationKeys(scopes);if(!keys.length)return;await getRedis().eval("for i=1,#KEYS do redis.call('ZREM',KEYS[i],ARGV[1]) end return #KEYS",keys,[leaseId]);}
 export async function useDailyBudget(id:string,limit:number){return useDailyBudgets([{id,limit}]);}
 export async function useDailyBudgets(scopes:Array<{id:string;limit:number}>){const redis=getRedis();const day=new Date().toISOString().slice(0,10);const keys=scopes.map(s=>`fr:v1:jev:daily:${day}:${s.id}`);const script="local values={};for i=1,#KEYS do local n=tonumber(redis.call('GET',KEYS[i]) or '0');if n>=tonumber(ARGV[i]) then return 0 end end;for i=1,#KEYS do local n=redis.call('INCR',KEYS[i]);if n==1 then redis.call('EXPIRE',KEYS[i],172800) end end;return 1";return Number(await redis.eval(script,keys,scopes.map(s=>String(s.limit))))===1;}
 /** Atomically claim one sign-in attempt against the per-source and shared windows. */
