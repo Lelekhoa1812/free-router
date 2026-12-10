@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), runResearch: vi.fn(), gatewayResearchDeps: vi.fn(() => ({ marker: "deps" })), acquireLock: vi.fn(), releaseLock: vi.fn() }));
-vi.mock("@/lib/redis", () => ({ acquireLock: mocks.acquireLock, releaseLock: mocks.releaseLock }));
+const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), runResearch: vi.fn(), gatewayResearchDeps: vi.fn(() => ({ marker: "deps" })), acquireLock: vi.fn(), releaseLock: vi.fn(), flagLockHolderToStop: vi.fn(), stopRequested: vi.fn(async () => false) }));
+vi.mock("@/lib/redis", () => ({ acquireLock: mocks.acquireLock, releaseLock: mocks.releaseLock, flagLockHolderToStop: mocks.flagLockHolderToStop, stopRequested: mocks.stopRequested }));
 vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
 vi.mock("@/lib/research/agent", async () => ({ ...await vi.importActual<any>("@/lib/research/agent"), runResearch: mocks.runResearch }));
 vi.mock("@/lib/research/gateway-deps", () => ({ gatewayResearchDeps: mocks.gatewayResearchDeps }));
 
-import { POST } from "./route";
+import { DELETE, POST } from "./route";
 
 const body = { question: "Which runtime?", search_models: ["exa/search"], models: { writer: "fr-quality" } };
 function request(payload: unknown = body, headers: Record<string, string> = {}) {
@@ -64,6 +64,35 @@ describe("POST /api/admin/playground/research", () => {
     await (await POST(request())).text();
     const [, owner] = mocks.acquireLock.mock.calls[1];
     expect(mocks.releaseLock).toHaveBeenCalledWith("fr:v1:research:lock", owner);
+  });
+
+  it("stops a run whose stop flag is set, checked on the heartbeat, and releases the lock", async () => {
+    vi.useFakeTimers();
+    try {
+      let sawAbort = false;
+      mocks.runResearch.mockImplementation(async (_s: unknown, _d: unknown, _emit: unknown, signal: AbortSignal) => {
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => { sawAbort = true; resolve(); }, { once: true }));
+      });
+      mocks.stopRequested.mockResolvedValue(true);
+      const response = await POST(request());
+      const text = response.text();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await text;
+      expect(sawAbort).toBe(true);
+      expect(mocks.stopRequested).toHaveBeenCalledWith("fr:v1:research:lock", expect.stringMatching(/^fr_/));
+      expect(mocks.releaseLock).toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("DELETE flags the run in progress to stop, for admins on the same origin only", async () => {
+    const del = (headers: Record<string, string> = {}) => new Request("https://freerouter.test/api/admin/playground/research", { method: "DELETE", headers });
+    mocks.flagLockHolderToStop.mockResolvedValue("fr_running");
+    expect(await (await DELETE(del())).json()).toEqual({ stopped: "fr_running" });
+    expect((await DELETE(del({ origin: "https://evil.example" }))).status).toBe(403);
+    mocks.getAdminSession.mockResolvedValueOnce(null);
+    expect((await DELETE(del())).status).toBe(401);
+    mocks.flagLockHolderToStop.mockRejectedValueOnce(new Error("down"));
+    expect((await DELETE(del())).status).toBe(503);
   });
 
   it("refuses to start when the lock store is unreachable", async () => {

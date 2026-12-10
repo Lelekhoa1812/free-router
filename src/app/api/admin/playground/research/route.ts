@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { runResearch, type ResearchEvent } from "@/lib/research/agent";
 import { gatewayResearchDeps } from "@/lib/research/gateway-deps";
-import { acquireLock, releaseLock } from "@/lib/redis";
+import { acquireLock, flagLockHolderToStop, releaseLock, stopRequested } from "@/lib/redis";
 import { RESEARCH_TOTAL_MS, resolveRoleModels, validateResearchBody } from "@/lib/research/settings";
 
 export const runtime = "nodejs";
@@ -47,7 +47,12 @@ export async function POST(request: Request) {
         catch { closed = true; aborter.abort(); }
       };
       send("status", { message: "Research accepted", requestId });
-      const heartbeat = setInterval(() => send("heartbeat", { elapsedMs: Date.now() - startedAt }), 10_000);
+      // The platform does not always pass a client disconnect through, so Stop also flags the run in Redis,
+      // and the heartbeat checks that flag (one command every 10 s).
+      const heartbeat = setInterval(() => {
+        send("heartbeat", { elapsedMs: Date.now() - startedAt });
+        void stopRequested(RESEARCH_LOCK, requestId).then((stop) => { if (stop) aborter.abort(); }).catch(() => undefined);
+      }, 10_000);
       void (async () => {
         try {
           await runResearch(settings, gatewayResearchDeps({ origin, requestId, deadlineAt }), (event: ResearchEvent) => send(event.type, { ...event, elapsedMs: Date.now() - startedAt }), aborter.signal);
@@ -64,4 +69,16 @@ export async function POST(request: Request) {
   });
 
   return new Response(stream, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", "x-request-id": requestId } });
+}
+
+/** Stops the research run in progress, even when its stream is no longer connected. */
+export async function DELETE(request: Request) {
+  if (!await getAdminSession()) return jsonError(401, "Unauthorized", "unauthorized");
+  if (!sameOrigin(request)) return jsonError(403, "Cross-origin request rejected", "cross_origin_request");
+  try {
+    const stopped = await flagLockHolderToStop(RESEARCH_LOCK, RESEARCH_TOTAL_MS + 20_000);
+    return Response.json({ stopped });
+  } catch {
+    return jsonError(503, "The coordination store is unavailable, so the run cannot be stopped.", "dependency_unavailable");
+  }
 }

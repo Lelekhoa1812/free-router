@@ -57,3 +57,14 @@ export async function acquireLock(key: string, owner: string, ttlMs: number) {
 export async function releaseLock(key: string, owner: string) {
   await getRedis().eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0", [key], [owner]);
 }
+/** Asks the holder of lock `key` to stop: flags its owner for `ttlMs`. Returns the owner, or null when no one holds it. */
+export async function flagLockHolderToStop(key: string, ttlMs: number) {
+  const owner = await getRedis().get<string>(key);
+  if (!owner) return null;
+  await getRedis().set(`${key}:stop:${owner}`, "1", { px: ttlMs });
+  return owner;
+}
+/** Whether someone asked `owner`, the holder of lock `key`, to stop. */
+export async function stopRequested(key: string, owner: string) {
+  return Boolean(await getRedis().get(`${key}:stop:${owner}`));
+}
