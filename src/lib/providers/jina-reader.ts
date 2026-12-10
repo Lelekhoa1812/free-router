@@ -27,6 +27,17 @@ async function readBoundedJson(response: Response, maxBytes: number): Promise<Re
   try { return JSON.parse(new TextDecoder().decode(Buffer.concat(parts.map((part) => Buffer.from(part))))); } catch { return null; }
 }
 
+/** Reads the `name` of a small Reader error body, such as AbuseAlleviationError; empty when there is none. */
+async function readErrorName(response: Response): Promise<string> {
+  try {
+    const text = (await response.text()).slice(0, 4_096);
+    const body = JSON.parse(text);
+    return typeof body?.name === "string" ? body.name : "";
+  } catch {
+    return "";
+  }
+}
+
 export class ExtractProviderError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter?: string) {
     super(message);
@@ -61,7 +72,9 @@ export async function fetchJinaReader(targetUrl: string, signal: AbortSignal): P
     signal,
   });
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
+    // A 403 with AbuseAlleviationError blocks one site for anonymous readers for a while; it is not a refusal of the gateway.
+    const detail = response.status === 403 ? await readErrorName(response) : (await response.body?.cancel().catch(() => undefined), "");
+    if (detail === "AbuseAlleviationError") throw new ExtractProviderError(422, "fetch_blocked", "Reader is blocking keyless reads of this site for now. Try another source.");
     if (response.status === 429) throw new ExtractProviderError(429, "upstream_rate_limited", "Reader is rate limited. Retry shortly.", response.headers.get("retry-after") ?? undefined);
     if (response.status >= 500) throw new ExtractProviderError(503, "upstream_unavailable", "Reader is temporarily unavailable.");
     if (response.status === 401 || response.status === 402 || response.status === 403) throw new ExtractProviderError(503, "provider_unavailable", "Reader refused the gateway's keyless call.");

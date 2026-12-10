@@ -5,6 +5,11 @@ export const SEARCH_DEFAULT_RESULTS = 5;
 export const SEARCH_MAX_DOMAINS = 20;
 export const SEARCH_CONTENTS = ["none", "highlights", "text"] as const;
 export type SearchContents = (typeof SEARCH_CONTENTS)[number];
+/** Most results whose pages the gateway reads in full through the keyless Reader after the search. */
+export const SEARCH_MAX_READ_RESULTS = 5;
+export const SEARCH_READ_DEFAULT_CHARS = 12_000;
+export const SEARCH_READ_MIN_CHARS = 1_000;
+export const SEARCH_READ_MAX_CHARS = 50_000;
 
 export interface SearchRequest {
   model: string;
@@ -15,11 +20,15 @@ export interface SearchRequest {
   startPublishedDate?: string;
   endPublishedDate?: string;
   contents: SearchContents;
+  /** How many of the top results to read in full after the search; 0 reads none. */
+  readResults?: number;
+  /** Characters of page Markdown kept per read result. */
+  readMaxChars?: number;
 }
 
 export type SearchInvalid = { status: number; message: string; code: string; param: string | null };
 
-const SEARCH_FIELDS = new Set(["model", "query", "num_results", "include_domains", "exclude_domains", "start_published_date", "end_published_date", "contents"]);
+const SEARCH_FIELDS = new Set(["model", "query", "num_results", "include_domains", "exclude_domains", "start_published_date", "end_published_date", "contents", "read_results", "read_max_chars"]);
 const DOMAIN = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+(\/[^\s]*)?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2}))?$/;
 
@@ -73,6 +82,21 @@ export function validateSearchBody(value: unknown): { request?: SearchRequest; e
     contents = body.contents as SearchContents;
   }
 
+  let readResults = 0;
+  if (body.read_results !== undefined) {
+    if (typeof body.read_results !== "number" || !Number.isInteger(body.read_results) || body.read_results < 0 || body.read_results > SEARCH_MAX_READ_RESULTS) {
+      return invalid(`read_results must be an integer from 0 to ${SEARCH_MAX_READ_RESULTS}.`, "invalid_request", "read_results");
+    }
+    readResults = Math.min(body.read_results, numResults);
+  }
+  let readMaxChars = SEARCH_READ_DEFAULT_CHARS;
+  if (body.read_max_chars !== undefined) {
+    if (typeof body.read_max_chars !== "number" || !Number.isInteger(body.read_max_chars) || body.read_max_chars < SEARCH_READ_MIN_CHARS || body.read_max_chars > SEARCH_READ_MAX_CHARS) {
+      return invalid(`read_max_chars must be an integer from ${SEARCH_READ_MIN_CHARS} to ${SEARCH_READ_MAX_CHARS}.`, "invalid_request", "read_max_chars");
+    }
+    readMaxChars = body.read_max_chars;
+  }
+
   return {
     request: {
       model: typeof body.model === "string" ? body.model : SEARCH_MODEL_ID,
@@ -83,6 +107,7 @@ export function validateSearchBody(value: unknown): { request?: SearchRequest; e
       ...(start.value ? { startPublishedDate: start.value } : {}),
       ...(end.value ? { endPublishedDate: end.value } : {}),
       contents,
+      ...(readResults > 0 ? { readResults, readMaxChars } : {}),
     },
   };
 }

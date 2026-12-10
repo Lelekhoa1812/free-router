@@ -336,7 +336,9 @@ print(response.json()["data"][0]["text"])`,
         curl: `# model is exa/search, tavily/search or firecrawl/search
 curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"exa/search","query":"retrieval-augmented generation evaluation","num_results":5}'
 curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"tavily/search","query":"retrieval-augmented generation evaluation","include_domains":["arxiv.org"],"contents":"text"}'
-curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"firecrawl/search","query":"retrieval-augmented generation evaluation","contents":"none"}'`,
+curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"firecrawl/search","query":"retrieval-augmented generation evaluation","contents":"none"}'
+# read the top 3 pages in full through the free Reader (any model; the key also needs the extract scope)
+curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"firecrawl/search","query":"retrieval-augmented generation evaluation","num_results":5,"read_results":3,"read_max_chars":8000}'`,
         typescript: `// firecrawl/search accepts contents "highlights" or "none" only; exa/search and tavily/search also accept "text".
 for (const model of ["exa/search", "tavily/search", "firecrawl/search"]) {
   const response = await fetch("${url}/search", {
@@ -346,7 +348,15 @@ for (const model of ["exa/search", "tavily/search", "firecrawl/search"]) {
   });
   const { data, usage } = await response.json(); // usage: cost_usd (Exa) or credits (Tavily, Firecrawl)
   console.log(model, data.map((item) => item.url), usage);
-}`,
+}
+
+// Read the top pages in full: each result gains page.content (Markdown) or page_error.
+const read = await fetch("${url}/search", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
+  body: JSON.stringify({ model: "tavily/search", query: "retrieval-augmented generation evaluation", read_results: 3, read_max_chars: 8000 }),
+}).then((response) => response.json());
+for (const item of read.data) console.log(item.url, item.page?.content.length ?? item.page_error?.code);`,
         python: `import requests
 
 for model in ["exa/search", "tavily/search", "firecrawl/search"]:
@@ -355,7 +365,16 @@ for model in ["exa/search", "tavily/search", "firecrawl/search"]:
         headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
         json={"model": model, "query": "retrieval-augmented generation evaluation", "num_results": 5},
     ).json()
-    print(model, [item["url"] for item in response["data"]], response["usage"])`,
+    print(model, [item["url"] for item in response["data"]], response["usage"])
+
+# Read the top pages in full: each result gains page["content"] (Markdown) or page_error.
+read = requests.post(
+    "${url}/search",
+    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={"model": "exa/search", "query": "retrieval-augmented generation evaluation", "read_results": 3, "read_max_chars": 8000},
+).json()
+for item in read["data"]:
+    print(item["url"], len(item["page"]["content"]) if "page" in item else item["page_error"]["code"])`,
       },
     };
   }, [baseUrl]);

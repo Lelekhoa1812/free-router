@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
-import { SEARCH_TOTAL_MS, dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
+import { SEARCH_TOTAL_MS, SEARCH_WITH_READ_TOTAL_MS, dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
+import { readSearchResults } from "@/lib/providers/search-reading";
 import { validateSearchBody } from "@/lib/search-requests";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+/** Reading result pages after the search needs more than the 60 s a bare search does. */
+export const maxDuration = 120;
 
 export async function POST(request: Request) {
   if (!await getAdminSession()) return jsonError(401, "Unauthorized", "unauthorized");
@@ -35,7 +37,10 @@ export async function POST(request: Request) {
     deadlineAt: startedAt + SEARCH_TOTAL_MS,
   });
   if (!result.ok) return result.response;
-  return Response.json({ id: requestId, request_id: requestId, ...searchPayload(model, result.value) }, {
+  const reads = searchRequest.readResults
+    ? await readSearchResults({ requestId, clientId: "admin-playground", results: result.value.results, count: searchRequest.readResults, maxChars: searchRequest.readMaxChars ?? 12_000, deadlineAt: startedAt + SEARCH_WITH_READ_TOTAL_MS, signal: request.signal })
+    : [];
+  return Response.json({ id: requestId, request_id: requestId, ...searchPayload(model, result.value, reads) }, {
     headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id },
   });
 }

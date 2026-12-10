@@ -22,6 +22,16 @@ describe("search request validation", () => {
     expect(validateSearchBody({ query: "q", contents: "summary" })).toMatchObject({ error: { param: "contents" } });
   });
 
+  it("accepts result reading, capped at the number of results, and refuses bad reading values", () => {
+    expect(validateSearchBody({ query: "q", num_results: 2, read_results: 5 }).request).toMatchObject({ readResults: 2, readMaxChars: 12_000 });
+    expect(validateSearchBody({ query: "q", read_results: 3, read_max_chars: 4_000 }).request).toMatchObject({ readResults: 3, readMaxChars: 4_000 });
+    expect(validateSearchBody({ query: "q", read_results: 0 }).request).not.toHaveProperty("readResults");
+    expect(validateSearchBody({ query: "q", read_results: 6 })).toMatchObject({ error: { param: "read_results" } });
+    expect(validateSearchBody({ query: "q", read_results: 1.5 })).toMatchObject({ error: { param: "read_results" } });
+    expect(validateSearchBody({ query: "q", read_results: 1, read_max_chars: 999 })).toMatchObject({ error: { param: "read_max_chars" } });
+    expect(validateSearchBody({ query: "q", read_results: 1, read_max_chars: 50_001 })).toMatchObject({ error: { param: "read_max_chars" } });
+  });
+
   it("refuses an empty or oversized query and unknown fields", () => {
     expect(validateSearchBody({ query: " " })).toMatchObject({ error: { code: "invalid_query" } });
     expect(validateSearchBody({ query: "q".repeat(2_001) })).toMatchObject({ error: { code: "invalid_query" } });

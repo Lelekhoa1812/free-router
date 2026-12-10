@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ authenticateClient: vi.fn(), dispatchSearch: vi.fn(), status: "ready" as "ready" | "unavailable" }));
+const mocks = vi.hoisted(() => ({ authenticateClient: vi.fn(), dispatchSearch: vi.fn(), readSearchResults: vi.fn(), status: "ready" as "ready" | "unavailable" }));
 
 vi.mock("@/lib/auth/client", () => ({ authenticateClient: mocks.authenticateClient }));
 vi.mock("@/lib/providers/search-routing", async () => ({ ...await vi.importActual<any>("@/lib/providers/search-routing"), dispatchSearch: mocks.dispatchSearch }));
+vi.mock("@/lib/providers/search-reading", () => ({ readSearchResults: mocks.readSearchResults }));
 vi.mock("@/lib/models/search-catalog", async () => {
   const actual = await vi.importActual<any>("@/lib/models/search-catalog");
   const byId = new Map(actual.SEARCH_MODELS.map((model: any) => [model.id, new Proxy(model, { get: (target, key) => key === "status" ? mocks.status : target[key] })]));
@@ -26,7 +27,7 @@ describe("POST /v1/search", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.status = "ready";
-    mocks.authenticateClient.mockResolvedValue({ key: { _id: { toString: () => "client-1" } } });
+    mocks.authenticateClient.mockResolvedValue({ key: { _id: { toString: () => "client-1" }, scopes: ["search", "extract"] } });
     mocks.dispatchSearch.mockResolvedValue({ ok: true, value });
   });
 
@@ -49,6 +50,24 @@ describe("POST /v1/search", () => {
       expect(mocks.dispatchSearch.mock.calls.at(-1)![0].model.provider).toBe(id.split("/")[0]);
       expect(await response.json()).toMatchObject({ model: id, usage: { cost_usd: null, credits: 2 } });
     }
+  });
+
+  it("reads the top result pages when read_results is set and reports pages_read", async () => {
+    mocks.readSearchResults.mockResolvedValue([{ index: 0, page: { final_url: "https://docs.rs/tokio", title: "Tokio", content: "# Tokio", truncated: false } }]);
+    const response = await POST(request({ query: "tokio", read_results: 1, read_max_chars: 2_000 }));
+    expect(response.status).toBe(200);
+    expect(mocks.readSearchResults).toHaveBeenCalledWith(expect.objectContaining({ clientId: "client-1", count: 1, maxChars: 2_000 }));
+    expect(await response.json()).toMatchObject({ data: [{ index: 0, page: { content: "# Tokio" } }], usage: { pages_read: 1 } });
+  });
+
+  it("refuses result reading for a key without the extract scope, and skips reading when not asked", async () => {
+    mocks.authenticateClient.mockResolvedValue({ key: { _id: { toString: () => "client-1" }, scopes: ["search"] } });
+    const refused = await POST(request({ query: "tokio", read_results: 2 }));
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: { code: "insufficient_scope", param: "read_results" } });
+    expect(mocks.dispatchSearch).not.toHaveBeenCalled();
+    expect((await POST(request({ query: "tokio" }))).status).toBe(200);
+    expect(mocks.readSearchResults).not.toHaveBeenCalled();
   });
 
   it("refuses bad bodies before any provider call", async () => {

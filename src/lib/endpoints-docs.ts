@@ -58,7 +58,7 @@ export const ENDPOINT_DOCS = {
   ] satisfies EndpointDoc[],
   search: [
     { method: "GET", path: "/v1/models?type=search", title: "Discover search models", description: "Lists the search models this key may use (Exa, Tavily, Firecrawl). Each appears only while a slot of its provider can serve.", auth: "client", scope: "search" },
-    { method: "POST", path: "/v1/search", title: "Search the web", description: "Runs one web search with the model you name (exa/search, tavily/search or firecrawl/search) and returns up to ten results with titles, URLs, dates where the provider has them and, on request, highlights or page text.", auth: "client", scope: "search" },
+    { method: "POST", path: "/v1/search", title: "Search the web", description: "Runs one web search with the model you name (exa/search, tavily/search or firecrawl/search) and returns up to ten results with titles, URLs, dates where the provider has them and, on request, highlights or page text. read_results (0–5) also reads the top pages in full through the free Reader, for any provider; that needs the extract scope too.", auth: "client", scope: "search" },
   ] satisfies EndpointDoc[],
 } as const;
 

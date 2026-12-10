@@ -61,6 +61,11 @@ describe("Jina Reader adapter", () => {
     await expect(fetchJinaReader("https://example.com", new AbortController().signal)).rejects.toMatchObject({ status: 422, code: "fetch_blocked" });
   });
 
+  it("maps a per-site anonymous block (403 AbuseAlleviationError, seen live 2026-12-11) to fetch_blocked", async () => {
+    stubFetch(Response.json({ data: null, code: 403, name: "AbuseAlleviationError", status: 40305, message: "Anonymous access to domain github.com blocked" }, { status: 403 }));
+    await expect(fetchJinaReader("https://github.com/x/y", new AbortController().signal)).rejects.toMatchObject({ status: 422, code: "fetch_blocked" });
+  });
+
   it("passes Reader's cache warning and published time through", async () => {
     stubFetch(Response.json({ ...page, data: { ...page.data, httpStatus: 200, warning: "This is a cached snapshot", publishedTime: "Tue, 08 Dec 2026 17:44:48 GMT" } }));
     const result = await fetchJinaReader("https://example.com", new AbortController().signal);

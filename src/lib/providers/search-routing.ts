@@ -4,6 +4,7 @@ import type { ModelProfile } from "@/lib/models/catalog";
 import type { SearchModelProfile } from "@/lib/models/search-catalog";
 import { getProviderCredentials, type ProviderCredential } from "@/lib/providers/credentials";
 import { SEARCH_ADAPTERS, type SearchAdapter } from "@/lib/providers/search-adapters";
+import type { ReadOutcome } from "@/lib/providers/search-reading";
 import { SearchProviderError, type SearchResponse } from "@/lib/providers/search-shared";
 import type { SearchRequest } from "@/lib/search-requests";
 import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
@@ -74,21 +75,35 @@ function benchedResponse(adapter: SearchAdapter, requestId: string, credentials:
     : { ok: false, response: jsonError(429, `Every ${adapter.label} slot is cooling down after an error.`, "rate_limit_exceeded", requestId, null, retryAfter) };
 }
 
-export function searchPayload(model: SearchModelProfile, value: SearchResponse) {
+/** Search plus result reading must finish inside the search routes' maxDuration. */
+export const SEARCH_WITH_READ_TOTAL_MS = 110_000;
+
+export function searchPayload(model: SearchModelProfile, value: SearchResponse, reads: ReadOutcome[] = []) {
+  const readByIndex = new Map(reads.map((outcome) => [outcome.index, outcome]));
   return {
     object: "search",
     model: model.id,
-    data: value.results.map((result, index) => ({
-      index,
-      title: result.title,
-      url: result.url,
-      published_date: result.publishedDate,
-      author: result.author,
-      favicon: result.favicon,
-      ...(result.text !== undefined ? { text: result.text } : {}),
-      ...(result.highlights !== undefined ? { highlights: result.highlights } : {}),
-    })),
-    usage: { cost_usd: value.costUsd, credits: value.credits ?? null, search_time_ms: value.searchTimeMs },
+    data: value.results.map((result, index) => {
+      const read = readByIndex.get(index);
+      return {
+        index,
+        title: result.title,
+        url: result.url,
+        published_date: result.publishedDate,
+        author: result.author,
+        favicon: result.favicon,
+        ...(result.text !== undefined ? { text: result.text } : {}),
+        ...(result.highlights !== undefined ? { highlights: result.highlights } : {}),
+        ...(read && "page" in read ? { page: read.page } : {}),
+        ...(read && "error" in read ? { page_error: read.error } : {}),
+      };
+    }),
+    usage: {
+      cost_usd: value.costUsd,
+      credits: value.credits ?? null,
+      search_time_ms: value.searchTimeMs,
+      ...(reads.length ? { pages_read: reads.filter((outcome) => "page" in outcome).length } : {}),
+    },
   };
 }
 

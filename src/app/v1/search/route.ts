@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { authenticateClient } from "@/lib/auth/client";
 import { jsonError, readJson } from "@/lib/http";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
-import { SEARCH_TOTAL_MS, dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
+import { SEARCH_TOTAL_MS, SEARCH_WITH_READ_TOTAL_MS, dispatchSearch, searchPayload } from "@/lib/providers/search-routing";
+import { readSearchResults } from "@/lib/providers/search-reading";
 import { validateSearchBody } from "@/lib/search-requests";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+/** Reading result pages after the search needs more than the 60 s a bare search does. */
+export const maxDuration = 120;
 
 export async function POST(request: Request) {
   const requestId = `fr_${randomUUID()}`;
@@ -27,6 +29,9 @@ export async function POST(request: Request) {
   const auth = await authenticateClient(request, "search", searchRequest.model);
   if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key." : "API key cannot access this request.", auth.error || "authentication_error", requestId);
 
+  // Reading result pages is extract work, so the key must hold the extract scope too.
+  if (searchRequest.readResults && !auth.key.scopes.includes("extract")) return jsonError(403, "Reading result pages needs a key with the extract scope.", "insufficient_scope", requestId, "read_results");
+
   const model = SEARCH_MODEL_BY_ID.get(searchRequest.model);
   if (!model || model.status !== "ready") return jsonError(404, "Search model not found", "model_not_found", requestId, "model");
 
@@ -39,7 +44,10 @@ export async function POST(request: Request) {
     deadlineAt: startedAt + SEARCH_TOTAL_MS,
   });
   if (!result.ok) return result.response;
-  return Response.json({ id: requestId, ...searchPayload(model, result.value) }, {
+  const reads = searchRequest.readResults
+    ? await readSearchResults({ requestId, clientId: auth.key._id.toString(), results: result.value.results, count: searchRequest.readResults, maxChars: searchRequest.readMaxChars ?? 12_000, deadlineAt: startedAt + SEARCH_WITH_READ_TOTAL_MS, signal: request.signal })
+    : [];
+  return Response.json({ id: requestId, ...searchPayload(model, result.value, reads) }, {
     headers: { "cache-control": "no-store", "x-request-id": requestId, "x-freerouter-resolved-model": model.id },
   });
 }
