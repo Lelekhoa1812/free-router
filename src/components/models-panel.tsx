@@ -3,6 +3,8 @@
 import { Fragment, useMemo, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Search } from "lucide-react";
 import { ProviderMark } from "@/components/provider-mark";
+import { STORAGE_KEYS, parseStringArray } from "@/lib/ui-state";
+import { usePersistentState } from "@/lib/use-persistent-state";
 import { formatTokenCount, groupByProvider, viewModels, type ContextBand, type ModelSortKey, type ModelTask, type RegistryModel } from "@/lib/models/registry-view";
 
 const STATUSES = ["ready", "experimental", "unavailable", "restricted"] as const;
@@ -28,7 +30,7 @@ function Badge({ value }: { value: string }) {
 
 export function ModelsPanel({ models, providerLabels = {} }: { models: RegistryModel[]; providerLabels?: Record<string, string> }) {
   const [search, setSearch] = useState("");
-  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [collapsed, setCollapsed] = usePersistentState<string[]>(STORAGE_KEYS.collapsedProviders, [], parseStringArray, (value) => JSON.stringify(value));
   const [statuses, setStatuses] = useState<string[]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [tasks, setTasks] = useState<ModelTask[]>([]);

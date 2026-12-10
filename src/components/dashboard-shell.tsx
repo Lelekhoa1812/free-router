@@ -10,12 +10,14 @@ import { ALIASES } from "@/lib/models/catalog";
 import { API_SCOPES } from "@/lib/auth/scopes";
 import { EndpointsPage } from "@/components/endpoints-page";
 import { ModelsPanel } from "@/components/models-panel";
+import { STORAGE_KEYS, parseTab, type DashboardTab } from "@/lib/ui-state";
+import { usePersistentState } from "@/lib/use-persistent-state";
 import { RequestsPanel } from "@/components/requests-panel";
-type Tab = "Overview" | "Providers" | "Models" | "Routing" | "Quota" | "API keys" | "Users" | "Requests" | "Playground" | "Endpoints" | "Storage" | "Settings";
+type Tab = DashboardTab;
 const navigation: { label: Tab; icon: any }[] = [{label:"Overview",icon:LayoutDashboard},{label:"Providers",icon:Cloud},{label:"Models",icon:Boxes},{label:"Routing",icon:Waypoints},{label:"Quota",icon:Gauge},{label:"API keys",icon:KeyRound},{label:"Users",icon:UsersRound},{label:"Requests",icon:Activity},{label:"Playground",icon:Command},{label:"Endpoints",icon:BookOpen},{label:"Storage",icon:Database},{label:"Settings",icon:Settings2}];
 const tone = (s: string) => /ready|passed|active|healthy|completed/i.test(s) ? "green" : /failed|invalid|unavailable|revoked|error/i.test(s) ? "red" : /unknown|warming|experimental|partial/i.test(s) ? "amber" : "blue";
 export function DashboardShell({todayLabel}:{todayLabel:string}) {
- const [tab,setTab]=useState<Tab>("Overview"), [overview,setOverview]=useState<any>(null), [models,setModels]=useState<any[]>([]), [keys,setKeys]=useState<any[]>([]), [providers,setProviders]=useState<any[]>([]), [loading,setLoading]=useState(true), [modal,setModal]=useState(false), [freshKey,setFreshKey]=useState(""), [collapsed,setCollapsed]=useState(false), [toast,setToast]=useState(""),[jevEnabled,setJevEnabled]=useState(false),[jevSaving,setJevSaving]=useState(false), [baseUrl, setBaseUrl] = useState<string>(""), [refreshCount,setRefreshCount]=useState(0);
+ const [tab,setTab]=usePersistentState<Tab>(STORAGE_KEYS.tab,"Overview",parseTab,(value)=>value), [overview,setOverview]=useState<any>(null), [models,setModels]=useState<any[]>([]), [keys,setKeys]=useState<any[]>([]), [providers,setProviders]=useState<any[]>([]), [loading,setLoading]=useState(true), [modal,setModal]=useState(false), [freshKey,setFreshKey]=useState(""), [collapsed,setCollapsed]=useState(false), [toast,setToast]=useState(""),[jevEnabled,setJevEnabled]=useState(false),[jevSaving,setJevSaving]=useState(false), [baseUrl, setBaseUrl] = useState<string>(""), [refreshCount,setRefreshCount]=useState(0);
  async function refresh() { setLoading(true); let unauthorized = false; const [o,m,k,p]=await Promise.all(["/api/admin/overview","/api/admin/models","/api/admin/keys","/api/admin/providers"].map(async u=>{try{const x=await fetch(u,{cache:"no-store"});if(x.status===401)unauthorized=true;return x.ok?x.json():null}catch{return null}})); if(unauthorized){location.reload();return;} setOverview(o);setModels(m||[]);setKeys(k||[]);setProviders(p||[]);setLoading(false);setRefreshCount(c=>c+1); }
  useEffect(()=>{void refresh();void fetch("/api/admin/settings/jev").then(r=>r.ok?r.json():null).then(v=>v&&setJevEnabled(v.enabled)); const i=setInterval(()=>{if(!document.hidden)void refresh()},30000);return()=>clearInterval(i)},[]);
   // Fetch base URL from public config API
