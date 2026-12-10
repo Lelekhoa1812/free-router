@@ -204,6 +204,14 @@ describe("runResearch", () => {
     expect(quoteOnPage("Tokio", page)).toBe(false);
   });
 
+  it("tells the writer which sources have checked notes and to prefer them over snippets", async () => {
+    const { chat, calls } = scriptedChat({ planner: [plan], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });
+    await runResearch(settings({ maxRounds: 1 }), deps(chat), () => undefined);
+    const writer = calls.find((call) => call.role === "writer")!;
+    expect(writer.system).toContain("Cite a source marked 'snippet only' only when no note covers the claim");
+    expect(writer.user).toMatch(/\[1\][^\n]* — notes/);
+  });
+
   it("drops facts whose quote is not on the page and counts them", async () => {
     const invented = JSON.stringify({ relevant: true, facts: [{ q: "Q1", fact: "Tokio handled 1.2M requests a second.", quote: "1.2M requests a second" }, { q: "Q1", fact: "Glommio is twice as fast.", quote: "Glommio doubled throughput on every benchmark" }] });
     const { chat } = scriptedChat({ planner: [plan], reader: [invented], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });

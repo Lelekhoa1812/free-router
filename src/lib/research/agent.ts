@@ -467,11 +467,13 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
 
   // 3. Write
   const ids = new Set(sourceList().map((source) => source.id));
-  const sourcesBlock = () => sourceList().map((source) => `[${source.id}] ${source.title} (${hostOf(source.url)}${source.publishedDate ? `, ${source.publishedDate.slice(0, 10)}` : ""})${source.status === "read" ? "" : " — snippet only"}`).join("\n");
+  // Rebuilt on each call: the gap round can add notes after the first draft.
+  const sourcesBlock = (noted = new Set(notes.map((note) => note.sourceId))) => sourceList().map((source) => `[${source.id}] ${source.title} (${hostOf(source.url)}${source.publishedDate ? `, ${source.publishedDate.slice(0, 10)}` : ""})${noted.has(source.id) ? " — notes" : " — snippet only"}`).join("\n");
   const writerSystem = [
     `You write the final report of a web research agent. Today is ${settings.today}.`,
     EVIDENCE_UNTRUSTED,
     "Use only the notes and snippets provided. Cite every factual sentence with its source numbers in square brackets, such as [3] or [2][5]; use only numbers from the source list.",
+    "Rest each claim on the notes first: they were checked against the page. Cite a source marked 'snippet only' only when no note covers the claim, and say when a point rests on a snippet alone.",
     "Structure: a short direct answer (2 to 4 sentences) first, then sections with ## headings for the sub-questions, then '## Open questions' listing gaps, weak evidence and conflicts between sources.",
     "Prefer specific facts, numbers and dates. Say plainly when evidence is thin. Aim for 400 to 900 words. Do not add a bibliography; the app lists the sources.",
   ].join("\n");
