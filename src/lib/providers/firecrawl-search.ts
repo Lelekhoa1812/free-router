@@ -14,7 +14,7 @@ export const FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search";
 export const FIRECRAWL_CREDIT_URL = "https://api.firecrawl.dev/v2/team/credit-usage";
 /** Firecrawl documents a 500-character query limit. */
 export const FIRECRAWL_QUERY_MAX_CHARS = 500;
-/** Characters of the excerpt returned as a highlight. Firecrawl's default excerpt can be several kilobytes. */
+/** Characters of the snippet returned as a highlight. With `highlights: false` it is about 150, so this is only a guard. */
 const HIGHLIGHT_MAX_CHARS = 2_000;
 /** A refused call costs no credit, and the free plan renews monthly on a date only credit-usage reports, so the bench corrects itself daily. */
 const SPENT_BENCH_SECONDS = 24 * 3_600;
@@ -36,7 +36,7 @@ function usDate(iso: string) {
   return `${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}/${date.getUTCFullYear()}`;
 }
 
-/** At most ten results keeps a search at two credits. `highlights: false` is links plus a one-line description, which `none` drops. */
+/** At most ten results keeps a search at two credits. `highlights: false` always: with it on, Firecrawl returns kilobytes of page markdown as the description; off, it returns a clean one-line snippet, which is what the gateway reports as the highlight (and drops for `none`). */
 export function firecrawlSearchBody(request: SearchRequest) {
   const range = request.startPublishedDate || request.endPublishedDate
     ? `cdr:1${request.startPublishedDate ? `,cd_min:${usDate(request.startPublishedDate)}` : ""}${request.endPublishedDate ? `,cd_max:${usDate(request.endPublishedDate)}` : ""}`
@@ -48,7 +48,7 @@ export function firecrawlSearchBody(request: SearchRequest) {
     ...(request.includeDomains ? { includeDomains: request.includeDomains } : {}),
     ...(request.excludeDomains ? { excludeDomains: request.excludeDomains } : {}),
     ...(range ? { tbs: range } : {}),
-    highlights: request.contents === "highlights",
+    highlights: false,
   };
 }
 

@@ -333,22 +333,29 @@ response = requests.post(
 print(response.json()["data"][0]["text"])`,
       },
       search: {
-        curl: `curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"exa/search","query":"retrieval-augmented generation evaluation","num_results":5}'`,
-        typescript: `const response = await fetch("${url}/search", {
-  method: "POST",
-  headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
-  body: JSON.stringify({ model: "exa/search", query: "retrieval-augmented generation evaluation", num_results: 5, contents: "highlights" }),
-});
-const { data } = await response.json();
-console.log(data.map((item) => item.url));`,
+        curl: `# model is exa/search, tavily/search or firecrawl/search
+curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"exa/search","query":"retrieval-augmented generation evaluation","num_results":5}'
+curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"tavily/search","query":"retrieval-augmented generation evaluation","include_domains":["arxiv.org"],"contents":"text"}'
+curl ${url}/search -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "content-type: application/json" -d '{"model":"firecrawl/search","query":"retrieval-augmented generation evaluation","contents":"none"}'`,
+        typescript: `// firecrawl/search accepts contents "highlights" or "none" only; exa/search and tavily/search also accept "text".
+for (const model of ["exa/search", "tavily/search", "firecrawl/search"]) {
+  const response = await fetch("${url}/search", {
+    method: "POST",
+    headers: { Authorization: \`Bearer \${process.env.FREEROUTER_API_KEY}\`, "content-type": "application/json" },
+    body: JSON.stringify({ model, query: "retrieval-augmented generation evaluation", num_results: 5, contents: "highlights" }),
+  });
+  const { data, usage } = await response.json(); // usage: cost_usd (Exa) or credits (Tavily, Firecrawl)
+  console.log(model, data.map((item) => item.url), usage);
+}`,
         python: `import requests
 
-response = requests.post(
-    "${url}/search",
-    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
-    json={"model": "exa/search", "query": "retrieval-augmented generation evaluation", "num_results": 5},
-)
-print([item["url"] for item in response.json()["data"]])`,
+for model in ["exa/search", "tavily/search", "firecrawl/search"]:
+    response = requests.post(
+        "${url}/search",
+        headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+        json={"model": model, "query": "retrieval-augmented generation evaluation", "num_results": 5},
+    ).json()
+    print(model, [item["url"] for item in response["data"]], response["usage"])`,
       },
     };
   }, [baseUrl]);

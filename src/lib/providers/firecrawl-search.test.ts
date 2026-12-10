@@ -9,8 +9,8 @@ function respond(body: unknown, init: ResponseInit = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Firecrawl request body", () => {
-  it("asks for the web source with at most ten results and sends highlights only when requested", () => {
-    expect(firecrawlSearchBody(base)).toEqual({ query: "rust async", limit: 3, sources: ["web"], highlights: true });
+  it("asks for the web source with at most ten results and never for Firecrawl's long markdown excerpt", () => {
+    expect(firecrawlSearchBody(base)).toEqual({ query: "rust async", limit: 3, sources: ["web"], highlights: false });
     expect(firecrawlSearchBody({ ...base, contents: "none" }).highlights).toBe(false);
     expect(firecrawlSearchBody({ ...base, numResults: 10 }).limit).toBe(10);
   });
