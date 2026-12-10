@@ -86,7 +86,8 @@ Last reviewed: 9 December 2026.
   - Australian EVs (standard depth): 240 s, 2 rounds, 7 pages read and 3 failed, 4 facts dropped by the quote check, 0 bad citations, reviewer asked for a revision.
   - Zarnovia (quick depth): 195 s. The report says no published figure exists for a fictional city of that name, with no invented number. 0 bad citations.
   - nginx HTTP/3 (quick depth): 98 s, 3 of 3 pages read, 13 notes, 0 bad citations. It correctly gives nginx 1.25.0 or later built with `--with-http_v3_module`. The reviewer answered twice, but neither reply could be parsed, so the run reported `REVIEW_UNAVAILABLE` rather than a pass.
-- The writer now sees which sources have checked notes, and is told to rest claims on them and to say when a point rests on a snippet alone. It was deployed after the EV run started, so its effect on the snippet share is not measured yet.
+- The writer now sees which sources have checked notes, and is told to rest claims on them and to say when a point rests on a snippet alone. Measured in production on the same EV question: 8 of 19 cited sources had notes (42%), against 4 of 15 (27%) before the change and 5 of 29 (17%) in the direct run. 264 s, 3 rounds, 7 facts dropped by the quote check, 0 bad citations.
+- An unreadable JSON reply is now retried on the next model in the role's chain, and the reviewer gets 2,000 tokens. Measured in production on the nginx question: the reviewer gave a readable verdict on its first call (revise, 5/10), and the run no longer reports `REVIEW_UNAVAILABLE`. 134 s, 0 bad citations.
 - The lab now shows the verified quote behind each citation, as Jina DeepSearch does: each source lists its quotes, and hovering a citation shows the first one.
 
 ## Immediate release blockers
