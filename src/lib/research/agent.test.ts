@@ -212,6 +212,19 @@ describe("runResearch", () => {
     expect(writer.user).toMatch(/\[1\][^\n]* — notes/);
   });
 
+  it("retries an unreadable reviewer reply on the next model in the chain", async () => {
+    const { chat: base, calls } = scriptedChat({ planner: [plan], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [report] });
+    const chat = vi.fn(async (call: any) => {
+      if (call.role !== "reviewer") return base(call);
+      calls.push(call);
+      return { content: call.model === "r1" ? '{"verdict": "pass", "score": 8, "issues": [' : JSON.stringify({ verdict: "pass", score: 8 }), resolvedModel: call.model, durationMs: 5 };
+    });
+    const final = await runResearch(settings({ models: { planner: "p", reader: "r", verifier: "v", writer: "w", reviewer: ["r1", "r2"] }, maxRounds: 1 }), deps(chat as any), () => undefined);
+    expect(calls.filter((call) => call.role === "reviewer").map((call) => call.model)).toEqual(["r1", "r2"]);
+    expect(final.review?.verdict).toBe("pass");
+    expect(final.degraded.map((item) => item.code)).not.toContain("REVIEW_UNAVAILABLE");
+  });
+
   it("drops facts whose quote is not on the page and counts them", async () => {
     const invented = JSON.stringify({ relevant: true, facts: [{ q: "Q1", fact: "Tokio handled 1.2M requests a second.", quote: "1.2M requests a second" }, { q: "Q1", fact: "Glommio is twice as fast.", quote: "Glommio doubled throughput on every benchmark" }] });
     const { chat } = scriptedChat({ planner: [plan], reader: [invented], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });

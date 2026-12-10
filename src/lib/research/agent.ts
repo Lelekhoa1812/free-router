@@ -239,15 +239,18 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
   const remaining = () => settings.deadlineAt - deps.now();
   const aborted = () => Boolean(signal?.aborted);
   let lastModelError = "";
+  /** Position in the role's chain of the model that gave the last answer. */
+  let lastAnsweredAt = 0;
 
   /**
    * One model call for a role, finishing by `until`. A list of models is tried in order, each within the
    * role's own time limit, until one answers.
    */
-  async function ask(role: ResearchRole, system: string, user: string, maxTokens: number, until: number): Promise<string> {
+  async function ask(role: ResearchRole, system: string, user: string, maxTokens: number, until: number, startAt = 0): Promise<string> {
     const chain = Array.isArray(settings.models[role]) ? settings.models[role] as string[] : [settings.models[role] as string];
     let failure = "No model was tried.";
-    for (const model of chain) {
+    for (const [index, model] of chain.entries()) {
+      if (index < startAt) continue;
       if (aborted()) throw new Error("Cancelled");
       const timeoutMs = Math.min(ROLE_TIMEOUT_MS[role], until - deps.now());
       if (timeoutMs < MIN_CALL_MS) { failure = "No time was left for this step."; break; }
@@ -258,6 +261,7 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
         metrics.promptTokens += result.usage?.prompt_tokens ?? 0;
         metrics.completionTokens += result.usage?.completion_tokens ?? 0;
         lastModelError = "";
+        lastAnsweredAt = index;
         emit({ type: "llm", role, model, resolvedModel: result.resolvedModel, durationMs: result.durationMs, promptTokens: result.usage?.prompt_tokens ?? null, completionTokens: result.usage?.completion_tokens ?? null, ok: true });
         return stripThinking(result.content);
       } catch (error) {
@@ -270,15 +274,21 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
     throw new Error(failure);
   }
 
-  /** Asks for JSON and retries once with a stricter reminder when the reply is not readable JSON. */
+  /**
+   * Asks for JSON and retries once with a stricter reminder when the reply is not readable JSON. The retry starts at
+   * the next model in the role's chain: a model whose reply was cut off or malformed usually fails the same way again.
+   */
   async function askJson(role: ResearchRole, system: string, user: string, maxTokens: number, until = settings.deadlineAt - WRITE_RESERVE_MS): Promise<Record<string, unknown> | null> {
+    const chainLength = Array.isArray(settings.models[role]) ? (settings.models[role] as string[]).length : 1;
+    let startAt = 0;
     for (const attempt of [0, 1]) {
       if (aborted()) return null;
       let text: string;
-      try { text = await ask(role, attempt ? `${system}\nYour previous reply was not valid JSON. Reply with one JSON object and nothing else.` : system, user, maxTokens, until); }
+      try { text = await ask(role, attempt ? `${system}\nYour previous reply was not valid JSON. Reply with one JSON object and nothing else.` : system, user, maxTokens, until, startAt); }
       catch { if (attempt) return null; continue; }
       const parsed = parseJsonObject(text);
       if (parsed) return parsed;
+      startAt = lastAnsweredAt + 1 < chainLength ? lastAnsweredAt + 1 : lastAnsweredAt;
     }
     return null;
   }
@@ -505,12 +515,12 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
       "Look for: claims no note supports, wrong or missing citations, contradictions, sub-questions left unanswered, and unclear writing.",
       `When a gap needs evidence the notes do not have, add up to ${settings.queriesPerRound} short keyword web search queries that would find it; leave the list empty when the notes are enough.`,
       'Reply with JSON only: {"verdict": "pass" | "revise", "score": 1-10, "issues": [{"type": "unsupported|citation|gap|contradiction|clarity", "detail": string}], "follow_up_queries": [string]}',
-    ].join("\n"), `${evidence()}\n\nEarlier queries:\n${[...askedQueries].join("\n")}\n\nDraft report:\n${report}`, 1_200, settings.deadlineAt - 3_000);
+    ].join("\n"), `${evidence()}\n\nEarlier queries:\n${[...askedQueries].join("\n")}\n\nDraft report:\n${report}`, 2_000, settings.deadlineAt - 3_000);
     const issues: ReviewIssue[] = Array.isArray(judged?.issues) ? (judged!.issues as any[]).map((issue) => ({ type: asString(issue?.type, 30) || "issue", detail: asString(issue?.detail, 400) })).filter((issue) => issue.detail).slice(0, 10) : [];
     const score = Number(judged?.score);
     const followUpQueries = asStringList(judged?.follow_up_queries, settings.queriesPerRound, 200).filter((query) => !askedQueries.has(normalizeQuery(query)));
     // A reviewer that never answered is not a pass: report it as unavailable unless the citation check alone asks for a revision.
-    if (!judged && !aborted()) degrade("REVIEW_UNAVAILABLE", "No reviewer model answered; only the mechanical citation check ran.");
+    if (!judged && !aborted()) degrade("REVIEW_UNAVAILABLE", "No reviewer model gave a readable verdict; only the mechanical citation check ran.");
     review = { verdict: judged?.verdict === "revise" || mechanical.length > 0 ? "revise" : judged ? "pass" : "unavailable", score: Number.isFinite(score) ? Math.max(1, Math.min(10, Math.round(score))) : null, issues, mechanical, ...(followUpQueries.length ? { followUpQueries } : {}) };
     emit({ type: "review", review });
     // A gap the notes cannot fill gets one more search, read and notes pass before the revision, when time allows.
