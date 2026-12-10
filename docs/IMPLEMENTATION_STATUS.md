@@ -69,7 +69,7 @@ Last reviewed: 9 December 2026.
 - Upstash refused scripts and writes with `ERR max requests limit exceeded. Limit: 500000, Usage: 500000`. Chat, search, extract and research all failed: chat with that message, search with 503 `dependency_unavailable`, research with 503 before it started. Mongo was unaffected.
 - PING and GET still succeeded, so `/api/health/ready` reported `ready`. It now runs a trivial script and reports `degraded` with Redis `unavailable`. Verified in production after deploy.
 - Load: the admin overview showed 4,804 gateway requests in 24 hours. Each attempt uses about 7 commands (admission script, quota reserve, lease release, quota settle, cursor), and fallback chains repeat that per attempt. `releaseAdmission` now frees all leases in one script, saving two commands per attempt. At this volume the monthly allowance still runs out before the month ends, so capacity needs a decision (upgrade, a second database, or fewer commands per request).
-- Status: the gateway stays down until the Upstash allowance resets or capacity is added.
+- Resolved the same day: production now uses a new free Upstash database (set in Vercel as secrets). Readiness reports `ready`, and chat answered on the first attempt in 1.4 s.
 
 ## Playground research: evaluation (2026-12-11)
 
@@ -81,7 +81,12 @@ Last reviewed: 9 December 2026.
 - The two questions the outage blocked were rerun through the direct-provider harness, which needs no Redis:
   - Australian EVs: 163 s, 3 rounds, 9 pages read and 6 failed. The quote check dropped 5 facts and kept 21 notes. No citations to unknown sources. Of 29 cited sources, only 5 had notes; the rest rested on search snippets. The reviewer asked for a revision.
   - Fictional city "Zarnovia": 148 s, 2 rounds. The report says no such fictional city exists, that the name is the Latin name of Žarnovica in Slovakia, and gives that town's population. The reviewer passed it. The quote check dropped 2 facts.
-- Open: when reads fail, the writer cites many snippet-only sources. The lab shows this as "Citations backed by read pages".
+- Production rerun through the gateway after the Redis fix:
+  - Search with page reading: Exa read 2 of 3 pages (1 `target_http_error`), Tavily 3 of 3 (one page only 37 characters), Firecrawl 3 of 3.
+  - Australian EVs (standard depth): 240 s, 2 rounds, 7 pages read and 3 failed, 4 facts dropped by the quote check, 0 bad citations, reviewer asked for a revision.
+  - Zarnovia (quick depth): 195 s. The report says no published figure exists for a fictional city of that name, with no invented number. 0 bad citations.
+  - nginx HTTP/3 (quick depth): 98 s, 3 of 3 pages read, 13 notes, 0 bad citations. It correctly gives nginx 1.25.0 or later built with `--with-http_v3_module`. The reviewer answered twice, but neither reply could be parsed, so the run reported `REVIEW_UNAVAILABLE` rather than a pass.
+- The writer now sees which sources have checked notes, and is told to rest claims on them and to say when a point rests on a snippet alone. It was deployed after the EV run started, so its effect on the snippet share is not measured yet.
 - The lab now shows the verified quote behind each citation, as Jina DeepSearch does: each source lists its quotes, and hovering a citation shows the first one.
 
 ## Immediate release blockers
