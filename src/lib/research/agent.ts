@@ -58,7 +58,7 @@ export interface Source {
 export interface Note { sourceId: number; subQuestion: string; fact: string; quote: string; round: number }
 export interface Coverage { id: string; status: "answered" | "partial" | "missing"; note: string }
 export interface ReviewIssue { type: string; detail: string }
-export interface Review { verdict: "pass" | "revise"; score: number | null; issues: ReviewIssue[]; mechanical: string[] }
+export interface Review { verdict: "pass" | "revise"; score: number | null; issues: ReviewIssue[]; mechanical: string[]; followUpQueries?: string[] }
 
 export interface ResearchMetrics {
   llmCalls: number;
@@ -100,12 +100,16 @@ export const RESEARCH_LIMITS = {
 /** Time kept for writing and reviewing after the last round. */
 const WRITE_RESERVE_MS = 75_000;
 const REVIEW_RESERVE_MS = 35_000;
+/** A gap round after the review runs only with this much time left: one search, read and notes pass plus the revision. */
+const GAP_ROUND_MIN_MS = WRITE_RESERVE_MS + 30_000;
 /** The longest one model call may take, per role. A slow model is abandoned for the next in the chain. */
 export const ROLE_TIMEOUT_MS: Record<ResearchRole, number> = { planner: 40_000, reader: 35_000, verifier: 40_000, writer: 100_000, reviewer: 35_000 };
 const MIN_CALL_MS = 4_000;
 const NOTE_CONCURRENCY = 3;
 const SEARCH_CONCURRENCY = 3;
 const MAX_PAGES_PER_SITE = 2;
+/** Pages shorter than this after compaction carry no usable evidence. */
+const MIN_PAGE_CHARS = 200;
 
 function hostOf(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
@@ -242,6 +246,115 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
   const notesBlock = (limit = 120) => notes.slice(-limit).map((note) => `[${note.sourceId}] (${note.subQuestion}) ${note.fact}`).join("\n") || "(no notes yet)";
   const snippetsBlock = () => sourceList().filter((source) => source.status !== "read").slice(0, 30).map((source) => `[${source.id}] ${source.title} — ${source.snippet.slice(0, 280)}`).join("\n");
 
+  /** One round of evidence gathering: search the queries, read the best new pages (refilling blocked ones once), take notes. */
+  async function gather(round: number, fresh: string[], subQuestions: SubQuestion[]) {
+      emit({ type: "phase", phase: "search", round, message: `Round ${round}: searching ${fresh.length} quer${fresh.length === 1 ? "y" : "ies"}` });
+      const roundSources: Source[][] = await pool(fresh, SEARCH_CONCURRENCY, async (query, index) => {
+        const model = settings.searchModels[(index + round - 1) % settings.searchModels.length];
+        const started = deps.now();
+        try {
+          const found = await deps.search({ model, query, numResults: settings.resultsPerQuery, signal });
+          metrics.searches += 1;
+          metrics.searchCredits += found.credits ?? 0;
+          metrics.searchCostUsd += found.costUsd ?? 0;
+          const added: Source[] = [];
+          for (const hit of found.results) {
+            const key = normalizeUrl(hit.url);
+            if (sources.has(key)) continue;
+            const source: Source = { id: sources.size + 1, url: hit.url, title: hit.title || hit.url, snippet: (hit.highlights?.join(" … ") || hit.text || "").slice(0, 600), publishedDate: hit.publishedDate, query, searchModel: model, round, status: "found" };
+            sources.set(key, source);
+            added.push(source);
+          }
+          emit({ type: "search", round, query, model, results: found.results.length, newSources: added.length, durationMs: found.durationMs, credits: found.credits, costUsd: found.costUsd });
+          return added;
+        } catch (error) {
+          metrics.searches += 1;
+          metrics.searchFailures += 1;
+          emit({ type: "search", round, query, model, results: 0, newSources: 0, durationMs: deps.now() - started, credits: null, costUsd: null, error: error instanceof Error ? error.message : "Search failed" });
+          return [];
+        }
+      });
+      emit({ type: "sources", sources: sourceList() });
+
+      // Read the best new pages: the top result of each query first, then the second, and so on, with at most two pages per site.
+      // A page that cannot be read (a blocked site, a timeout) is replaced once by the next candidate, so a round still reads its share.
+      const ranked: Source[] = [];
+      for (let rank = 0; roundSources.some((list) => list.length > rank); rank++) for (const list of roundSources) if (list[rank]) ranked.push(list[rank]);
+      const perSite = new Map<string, number>();
+      const take = (count: number) => {
+        const picked: Source[] = [];
+        while (picked.length < count && ranked.length) {
+          const candidate = ranked.shift()!;
+          const site = hostOf(candidate.url);
+          if ((perSite.get(site) ?? 0) >= MAX_PAGES_PER_SITE) continue;
+          perSite.set(site, (perSite.get(site) ?? 0) + 1);
+          picked.push(candidate);
+        }
+        return picked;
+      };
+      let toRead = take(settings.pagesPerRound);
+      const pages: { source: Source; content: string }[] = [];
+      let readAttempted = false;
+      for (let attempt = 0; attempt < 2 && toRead.length && !aborted() && remaining() > WRITE_RESERVE_MS + 15_000; attempt++) {
+        emit({ type: "phase", phase: "read", round, message: attempt === 0 ? `Round ${round}: reading ${toRead.length} page${toRead.length === 1 ? "" : "s"}` : `Round ${round}: reading ${toRead.length} more page${toRead.length === 1 ? "" : "s"} in place of those that failed` });
+        // Read twice the budget, then drop link targets and images before keeping pageChars of prose.
+        const batch = toRead;
+        readAttempted = true;
+        const reads = await deps.read({ hits: batch.map((source) => ({ title: source.title, url: source.url, publishedDate: source.publishedDate })), maxChars: Math.min(50_000, settings.pageChars * 2), signal });
+        let failed = 0;
+        for (const read of reads) {
+          const source = batch[read.index];
+          if (!source) continue;
+          // A page with almost no prose (a cookie wall, a redirect stub) counts as not read, so the refill can replace it.
+          const content = read.content ? compactPage(read.content).slice(0, settings.pageChars) : "";
+          if (content.length >= MIN_PAGE_CHARS) {
+            source.status = "read";
+            source.readSource = read.source;
+            source.chars = content.length;
+            metrics.pagesRead += 1;
+            pages.push({ source, content });
+            emit({ type: "read", round, sourceId: source.id, ok: true, chars: content.length, truncated: Boolean(read.truncated) || compactPage(read.content!).length > settings.pageChars, source: read.source });
+          } else {
+            failed += 1;
+            source.status = "read_failed";
+            source.readError = read.error || (content ? "too_short" : "empty_page");
+            metrics.readFailures += 1;
+            emit({ type: "read", round, sourceId: source.id, ok: false, chars: content.length, truncated: false, error: source.readError });
+          }
+        }
+        toRead = failed ? take(failed) : [];
+      }
+      if (readAttempted) {
+        emit({ type: "sources", sources: sourceList() });
+
+        // Take notes from each page that was read.
+        if (pages.length) {
+          emit({ type: "phase", phase: "notes", round, message: `Round ${round}: taking notes from ${pages.length} page${pages.length === 1 ? "" : "s"}` });
+          await pool(pages, NOTE_CONCURRENCY, async ({ source, content }) => {
+            if (aborted() || remaining() < WRITE_RESERVE_MS) return;
+            const extracted = await askJson("reader", [
+              "You extract evidence for a research question from one web page.",
+              UNTRUSTED,
+              "List the facts on the page that help answer any sub-question: self-contained statements that keep numbers, dates and names. Add a short exact quote (at most 25 words) for each.",
+              "Be inclusive: background, comparisons, trade-offs and recommendations count, and so do older pages (say when the page is dated). Return an empty list only when the page is off-topic.",
+              "Use only what the page states. Give at most 8 facts.",
+              'Reply with JSON only: {"relevant": boolean, "facts": [{"q": "Q1", "fact": string, "quote": string}]}',
+            ].join("\n"), `Question: ${settings.question}\nSub-questions:\n${questionBlock(subQuestions)}\n\nSource [${source.id}] ${source.title}\nURL: ${source.url}${source.publishedDate ? `\nPublished: ${source.publishedDate.slice(0, 10)}` : ""}\n<page>\n${content}\n</page>`, 1_200);
+            const facts = Array.isArray(extracted?.facts) ? (extracted!.facts as any[]).slice(0, 8) : [];
+            let added = 0;
+            for (const fact of facts) {
+              const text = asString(fact?.fact, 600);
+              if (!text) continue;
+              const q = asString(fact?.q, 8).toUpperCase();
+              notes.push({ sourceId: source.id, subQuestion: subQuestions.some((item) => item.id === q) ? q : "Q1", fact: text, quote: asString(fact?.quote, 300), round });
+              added += 1;
+            }
+            emit({ type: "notes", round, sourceId: source.id, added, relevant: extracted?.relevant !== false && added > 0 });
+          });
+        }
+      }
+  }
+
   // 1. Plan
   emit({ type: "phase", phase: "plan", message: "Planning sub-questions and first queries" });
   const plan = await askJson("planner", [
@@ -274,110 +387,7 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
     metrics.rounds = round;
     for (const query of fresh) askedQueries.add(normalizeQuery(query));
 
-    emit({ type: "phase", phase: "search", round, message: `Round ${round}: searching ${fresh.length} quer${fresh.length === 1 ? "y" : "ies"}` });
-    const roundSources: Source[][] = await pool(fresh, SEARCH_CONCURRENCY, async (query, index) => {
-      const model = settings.searchModels[(index + round - 1) % settings.searchModels.length];
-      const started = deps.now();
-      try {
-        const found = await deps.search({ model, query, numResults: settings.resultsPerQuery, signal });
-        metrics.searches += 1;
-        metrics.searchCredits += found.credits ?? 0;
-        metrics.searchCostUsd += found.costUsd ?? 0;
-        const added: Source[] = [];
-        for (const hit of found.results) {
-          const key = normalizeUrl(hit.url);
-          if (sources.has(key)) continue;
-          const source: Source = { id: sources.size + 1, url: hit.url, title: hit.title || hit.url, snippet: (hit.highlights?.join(" … ") || hit.text || "").slice(0, 600), publishedDate: hit.publishedDate, query, searchModel: model, round, status: "found" };
-          sources.set(key, source);
-          added.push(source);
-        }
-        emit({ type: "search", round, query, model, results: found.results.length, newSources: added.length, durationMs: found.durationMs, credits: found.credits, costUsd: found.costUsd });
-        return added;
-      } catch (error) {
-        metrics.searches += 1;
-        metrics.searchFailures += 1;
-        emit({ type: "search", round, query, model, results: 0, newSources: 0, durationMs: deps.now() - started, credits: null, costUsd: null, error: error instanceof Error ? error.message : "Search failed" });
-        return [];
-      }
-    });
-    emit({ type: "sources", sources: sourceList() });
-
-    // Read the best new pages: the top result of each query first, then the second, and so on, with at most two pages per site.
-    // A page that cannot be read (a blocked site, a timeout) is replaced once by the next candidate, so a round still reads its share.
-    const ranked: Source[] = [];
-    for (let rank = 0; roundSources.some((list) => list.length > rank); rank++) for (const list of roundSources) if (list[rank]) ranked.push(list[rank]);
-    const perSite = new Map<string, number>();
-    const take = (count: number) => {
-      const picked: Source[] = [];
-      while (picked.length < count && ranked.length) {
-        const candidate = ranked.shift()!;
-        const site = hostOf(candidate.url);
-        if ((perSite.get(site) ?? 0) >= MAX_PAGES_PER_SITE) continue;
-        perSite.set(site, (perSite.get(site) ?? 0) + 1);
-        picked.push(candidate);
-      }
-      return picked;
-    };
-    let toRead = take(settings.pagesPerRound);
-    const pages: { source: Source; content: string }[] = [];
-    let readAttempted = false;
-    for (let attempt = 0; attempt < 2 && toRead.length && !aborted() && remaining() > WRITE_RESERVE_MS + 15_000; attempt++) {
-      emit({ type: "phase", phase: "read", round, message: attempt === 0 ? `Round ${round}: reading ${toRead.length} page${toRead.length === 1 ? "" : "s"}` : `Round ${round}: reading ${toRead.length} more page${toRead.length === 1 ? "" : "s"} in place of those that failed` });
-      // Read twice the budget, then drop link targets and images before keeping pageChars of prose.
-      const batch = toRead;
-      readAttempted = true;
-      const reads = await deps.read({ hits: batch.map((source) => ({ title: source.title, url: source.url, publishedDate: source.publishedDate })), maxChars: Math.min(50_000, settings.pageChars * 2), signal });
-      let failed = 0;
-      for (const read of reads) {
-        const source = batch[read.index];
-        if (!source) continue;
-        const content = read.content ? compactPage(read.content).slice(0, settings.pageChars) : "";
-        if (content) {
-          source.status = "read";
-          source.readSource = read.source;
-          source.chars = content.length;
-          metrics.pagesRead += 1;
-          pages.push({ source, content });
-          emit({ type: "read", round, sourceId: source.id, ok: true, chars: content.length, truncated: Boolean(read.truncated) || compactPage(read.content!).length > settings.pageChars, source: read.source });
-        } else {
-          failed += 1;
-          source.status = "read_failed";
-          source.readError = read.error || "empty_page";
-          metrics.readFailures += 1;
-          emit({ type: "read", round, sourceId: source.id, ok: false, chars: 0, truncated: false, error: read.error || "empty_page" });
-        }
-      }
-      toRead = failed ? take(failed) : [];
-    }
-    if (readAttempted) {
-      emit({ type: "sources", sources: sourceList() });
-
-      // Take notes from each page that was read.
-      if (pages.length) {
-        emit({ type: "phase", phase: "notes", round, message: `Round ${round}: taking notes from ${pages.length} page${pages.length === 1 ? "" : "s"}` });
-        await pool(pages, NOTE_CONCURRENCY, async ({ source, content }) => {
-          if (aborted() || remaining() < WRITE_RESERVE_MS) return;
-          const extracted = await askJson("reader", [
-            "You extract evidence for a research question from one web page.",
-            UNTRUSTED,
-            "List the facts on the page that help answer any sub-question: self-contained statements that keep numbers, dates and names. Add a short exact quote (at most 25 words) for each.",
-            "Be inclusive: background, comparisons, trade-offs and recommendations count, and so do older pages (say when the page is dated). Return an empty list only when the page is off-topic.",
-            "Use only what the page states. Give at most 8 facts.",
-            'Reply with JSON only: {"relevant": boolean, "facts": [{"q": "Q1", "fact": string, "quote": string}]}',
-          ].join("\n"), `Question: ${settings.question}\nSub-questions:\n${questionBlock(subQuestions)}\n\nSource [${source.id}] ${source.title}\nURL: ${source.url}${source.publishedDate ? `\nPublished: ${source.publishedDate.slice(0, 10)}` : ""}\n<page>\n${content}\n</page>`, 1_200);
-          const facts = Array.isArray(extracted?.facts) ? (extracted!.facts as any[]).slice(0, 8) : [];
-          let added = 0;
-          for (const fact of facts) {
-            const text = asString(fact?.fact, 600);
-            if (!text) continue;
-            const q = asString(fact?.q, 8).toUpperCase();
-            notes.push({ sourceId: source.id, subQuestion: subQuestions.some((item) => item.id === q) ? q : "Q1", fact: text, quote: asString(fact?.quote, 300), round });
-            added += 1;
-          }
-          emit({ type: "notes", round, sourceId: source.id, added, relevant: extracted?.relevant !== false && added > 0 });
-        });
-      }
-    }
+    await gather(round, fresh, subQuestions);
 
     // Verify coverage and plan the next round.
     if (aborted()) { stopReason = "Cancelled"; break; }
@@ -438,12 +448,23 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
     const judged = await askJson("reviewer", [
       "You are the reviewer of a research report. Check the draft strictly against the notes and snippets.",
       "Look for: claims no note supports, wrong or missing citations, contradictions, sub-questions left unanswered, and unclear writing.",
-      'Reply with JSON only: {"verdict": "pass" | "revise", "score": 1-10, "issues": [{"type": "unsupported|citation|gap|contradiction|clarity", "detail": string}]}',
-    ].join("\n"), `${evidence()}\n\nDraft report:\n${report}`, 1_200, settings.deadlineAt - 3_000);
+      `When a gap needs evidence the notes do not have, add up to ${settings.queriesPerRound} short keyword web search queries that would find it; leave the list empty when the notes are enough.`,
+      'Reply with JSON only: {"verdict": "pass" | "revise", "score": 1-10, "issues": [{"type": "unsupported|citation|gap|contradiction|clarity", "detail": string}], "follow_up_queries": [string]}',
+    ].join("\n"), `${evidence()}\n\nEarlier queries:\n${[...askedQueries].join("\n")}\n\nDraft report:\n${report}`, 1_200, settings.deadlineAt - 3_000);
     const issues: ReviewIssue[] = Array.isArray(judged?.issues) ? (judged!.issues as any[]).map((issue) => ({ type: asString(issue?.type, 30) || "issue", detail: asString(issue?.detail, 400) })).filter((issue) => issue.detail).slice(0, 10) : [];
     const score = Number(judged?.score);
-    review = { verdict: judged?.verdict === "revise" || mechanical.length > 0 ? "revise" : "pass", score: Number.isFinite(score) ? Math.max(1, Math.min(10, Math.round(score))) : null, issues, mechanical };
+    const followUpQueries = asStringList(judged?.follow_up_queries, settings.queriesPerRound, 200).filter((query) => !askedQueries.has(normalizeQuery(query)));
+    review = { verdict: judged?.verdict === "revise" || mechanical.length > 0 ? "revise" : "pass", score: Number.isFinite(score) ? Math.max(1, Math.min(10, Math.round(score))) : null, issues, mechanical, ...(followUpQueries.length ? { followUpQueries } : {}) };
     emit({ type: "review", review });
+    // A gap the notes cannot fill gets one more search, read and notes pass before the revision, when time allows.
+    if (review.verdict === "revise" && followUpQueries.length && remaining() > GAP_ROUND_MIN_MS && !aborted()) {
+      const round = metrics.rounds + 1;
+      metrics.rounds = round;
+      for (const query of followUpQueries) askedQueries.add(normalizeQuery(query));
+      emit({ type: "phase", phase: "gap", round, message: `Round ${round}: searching for the gaps the review found` });
+      await gather(round, followUpQueries, subQuestions);
+      for (const source of sourceList()) ids.add(source.id);
+    }
     if (review.verdict === "revise" && remaining() > REVIEW_RESERVE_MS - 10_000 && !aborted()) {
       emit({ type: "phase", phase: "revise", message: "Revising the report to fix the review's issues" });
       try {

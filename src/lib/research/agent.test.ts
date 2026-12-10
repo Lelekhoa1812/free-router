@@ -38,7 +38,7 @@ function deps(chat: ResearchDeps["chat"], overrides: Partial<ResearchDeps> = {})
       costUsd: null,
       durationMs: 10,
     })),
-    read: vi.fn(async ({ hits }) => hits.map((hit: { url: string }, index: number) => ({ index, content: `Page text for ${hit.url}. Tokio handled 1.2M requests a second.`, title: "t", finalUrl: hit.url, truncated: false, source: "reader" as const }))),
+    read: vi.fn(async ({ hits }) => hits.map((hit: { url: string }, index: number) => ({ index, content: `Page text for ${hit.url}. Tokio handled 1.2M requests a second. `.repeat(4), title: "t", finalUrl: hit.url, truncated: false, source: "reader" as const }))),
     now: () => Date.now(),
     ...overrides,
   };
@@ -121,6 +121,45 @@ describe("runResearch", () => {
     expect(final.report).toBe(report);
   });
 
+  it("runs one gap round on the reviewer's follow-up queries before revising, when time allows", async () => {
+    const { chat, calls } = scriptedChat({
+      planner: [plan],
+      reader: [facts],
+      verifier: [JSON.stringify({ sufficient: true })],
+      writer: [report, "Revised with the new evidence on Glommio throughput [1]."],
+      reviewer: [JSON.stringify({ verdict: "revise", score: 5, issues: [{ type: "gap", detail: "Glommio is never covered" }], follow_up_queries: ["glommio benchmark 2026", "tokio benchmark"] })],
+    });
+    const d = deps(chat);
+    const events: ResearchEvent[] = [];
+    const final = await runResearch(settings(), d, (event) => events.push(event));
+    const queries = (d.search as any).mock.calls.map(([call]: any) => call.query);
+    // The repeated query is dropped; only the new one is searched.
+    expect(queries).toEqual(["tokio benchmark", "async-std benchmark", "glommio benchmark 2026"]);
+    expect(final.metrics.rounds).toBe(2);
+    expect(final.review?.followUpQueries).toEqual(["glommio benchmark 2026"]);
+    expect(events.some((event) => event.type === "phase" && event.phase === "gap")).toBe(true);
+    // The revision sees the notes taken in the gap round.
+    const revision = calls.filter((call) => call.role === "writer")[1];
+    expect(revision.user).toContain("Glommio is never covered");
+    expect(final.report).toBe("Revised with the new evidence on Glommio throughput [1].");
+  });
+
+  it("skips the gap round when too little time is left and revises from the notes it has", async () => {
+    const { chat } = scriptedChat({
+      planner: [plan],
+      reader: [facts],
+      verifier: [JSON.stringify({ sufficient: true })],
+      writer: [report, "Revised from the notes the run already had [1]."],
+      reviewer: [JSON.stringify({ verdict: "revise", issues: [{ type: "gap", detail: "x" }], follow_up_queries: ["glommio benchmark"] })],
+    });
+    let clock = Date.now();
+    const d = deps(chat, { now: () => clock });
+    const s = settings({ maxRounds: 1, deadlineAt: clock + 120_000 });
+    const final = await runResearch(s, { ...d, chat: async (call) => { clock += call.role === "writer" ? 20_000 : 1_000; return chat(call); } }, () => undefined);
+    expect((d.search as any).mock.calls.map(([call]: any) => call.query)).not.toContain("glommio benchmark");
+    expect(final.report).toBe("Revised from the notes the run already had [1].");
+  });
+
   it("reads at most two pages per site in a round", async () => {
     const { chat } = scriptedChat({ planner: [plan], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });
     const sameSite = vi.fn(async ({ query }: { query: string }) => ({ results: [1, 2, 3].map((n) => ({ title: `${n}`, url: `https://one.test/${encodeURIComponent(query)}/${n}`, publishedDate: null })), credits: null, costUsd: 0.007, durationMs: 1 }));
@@ -132,7 +171,7 @@ describe("runResearch", () => {
 
   it("replaces pages that could not be read with the next candidates, once per round", async () => {
     const { chat } = scriptedChat({ planner: [plan], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });
-    const read = vi.fn(async ({ hits }: { hits: { url: string }[] }) => hits.map((hit, index) => hit.url.endsWith("/1") ? { index, error: "fetch_blocked" } : { index, content: "Tokio handled 1.2M requests a second.", title: "t", finalUrl: hit.url, truncated: false, source: "reader" as const }));
+    const read = vi.fn(async ({ hits }: { hits: { url: string }[] }) => hits.map((hit, index) => hit.url.endsWith("/1") ? { index, error: "fetch_blocked" } : { index, content: "Tokio handled 1.2M requests a second. ".repeat(8), title: "t", finalUrl: hit.url, truncated: false, source: "reader" as const }));
     const d = deps(chat, { read } as any);
     const final = await runResearch(settings({ pagesPerRound: 2, maxRounds: 1 }), d, () => undefined);
     expect(read).toHaveBeenCalledTimes(2);

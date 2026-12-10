@@ -175,7 +175,7 @@ function CompareProviders({ searchModels, loading, onDone }: { searchModels: Sea
 
 type Source = { id: number; url: string; title: string; snippet: string; publishedDate: string | null; query: string; searchModel: string; round: number; status: "found" | "read" | "read_failed"; readSource?: string; readError?: string; chars?: number };
 type Coverage = { id: string; status: "answered" | "partial" | "missing"; note: string };
-type Review = { verdict: "pass" | "revise"; score: number | null; issues: { type: string; detail: string }[]; mechanical: string[] };
+type Review = { verdict: "pass" | "revise"; score: number | null; issues: { type: string; detail: string }[]; mechanical: string[]; followUpQueries?: string[] };
 type TimelineItem = { at: number; kind: string; text: string; tone?: "ok" | "warn" | "fail" };
 type AgentState = {
   requestId?: string;
@@ -321,7 +321,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
         <div><span>Sources found</span><b>{state.sources.length || "—"}</b></div>
       </div>
       {state.stopReason && <div className="run-route"><span>Stopped because</span><b>{state.stopReason}</b></div>}
-      {state.review && <div className={`lab-review ${state.review.verdict}`}><b>Review: {state.review.verdict === "pass" ? "passed" : "revision requested"}{state.review.score ? ` · ${state.review.score}/10` : ""}</b>{[...state.review.mechanical.map((detail) => ({ type: "citation check", detail })), ...state.review.issues].slice(0, 6).map((issue, index) => <span key={index}><i>{issue.type}</i> {issue.detail}</span>)}</div>}
+      {state.review && <div className={`lab-review ${state.review.verdict}`}><b>Review: {state.review.verdict === "pass" ? "passed" : "revision requested"}{state.review.score ? ` · ${state.review.score}/10` : ""}</b>{[...state.review.mechanical.map((detail) => ({ type: "citation check", detail })), ...state.review.issues].slice(0, 6).map((issue, index) => <span key={index}><i>{issue.type}</i> {issue.detail}</span>)}{state.review.followUpQueries?.length ? <span><i>gap search</i> {state.review.followUpQueries.join(" · ")}</span> : null}</div>}
       <div className="answer-panel">
         <div className="answer-panel-head"><div className="lab-view" role="tablist" aria-label="Research output"><button role="tab" aria-selected={view === "report"} className={view === "report" ? "active" : ""} onClick={() => setView("report")}>Report</button><button role="tab" aria-selected={view === "sources"} className={view === "sources" ? "active" : ""} onClick={() => setView("sources")}>Sources {state.sources.length ? `(${state.sources.length})` : ""}</button><button role="tab" aria-selected={view === "timeline"} className={view === "timeline" ? "active" : ""} onClick={() => setView("timeline")}>Timeline {state.timeline.length ? `(${state.timeline.length})` : ""}</button></div>{state.report && view === "report" && <button className="text-button" onClick={() => void copyReport()}>{copied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy with sources</>}</button>}</div>
         {view === "report" ? (state.report ? <MarkdownPreview content={linked} untrusted /> : <div className="markdown-empty">{busy ? (state.draftChars ? "Finishing the report…" : "The cited report will appear here when the rounds finish.") : "Start a research run to get a cited report."}</div>)
