@@ -126,7 +126,7 @@ describe("runResearch", () => {
       planner: [plan],
       reader: [facts],
       verifier: [JSON.stringify({ sufficient: true })],
-      writer: [report, "Revised with the new evidence on Glommio throughput [1]."],
+      writer: [report, "Revised with the new evidence on Glommio throughput, which the gap round found, and Tokio [1]."],
       reviewer: [JSON.stringify({ verdict: "revise", score: 5, issues: [{ type: "gap", detail: "Glommio is never covered" }], follow_up_queries: ["glommio benchmark 2026", "tokio benchmark"] })],
     });
     const d = deps(chat);
@@ -141,7 +141,7 @@ describe("runResearch", () => {
     // The revision sees the notes taken in the gap round.
     const revision = calls.filter((call) => call.role === "writer")[1];
     expect(revision.user).toContain("Glommio is never covered");
-    expect(final.report).toBe("Revised with the new evidence on Glommio throughput [1].");
+    expect(final.report).toBe("Revised with the new evidence on Glommio throughput, which the gap round found, and Tokio [1].");
   });
 
   it("skips the gap round when too little time is left and revises from the notes it has", async () => {
@@ -149,7 +149,7 @@ describe("runResearch", () => {
       planner: [plan],
       reader: [facts],
       verifier: [JSON.stringify({ sufficient: true })],
-      writer: [report, "Revised from the notes the run already had [1]."],
+      writer: [report, "Revised from the notes the run already had, without searching for anything new [1]."],
       reviewer: [JSON.stringify({ verdict: "revise", issues: [{ type: "gap", detail: "x" }], follow_up_queries: ["glommio benchmark"] })],
     });
     let clock = Date.now();
@@ -157,7 +157,14 @@ describe("runResearch", () => {
     const s = settings({ maxRounds: 1, deadlineAt: clock + 120_000 });
     const final = await runResearch(s, { ...d, chat: async (call) => { clock += call.role === "writer" ? 20_000 : 1_000; return chat(call); } }, () => undefined);
     expect((d.search as any).mock.calls.map(([call]: any) => call.query)).not.toContain("glommio benchmark");
-    expect(final.report).toBe("Revised from the notes the run already had [1].");
+    expect(final.report).toBe("Revised from the notes the run already had, without searching for anything new [1].");
+  });
+
+  it("keeps the draft when the revision comes back much shorter, as a cut-off reply would", async () => {
+    const draft = `${report}\n\n${"Tokio handled 1.2M requests a second in the cited benchmark [1]. ".repeat(10)}`;
+    const { chat } = scriptedChat({ planner: [plan], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [draft, "Tokio is faster than async-std in every cited benchmark [1] and"], reviewer: [JSON.stringify({ verdict: "revise", issues: [{ type: "clarity", detail: "tighten" }] })] });
+    const final = await runResearch(settings({ maxRounds: 1 }), deps(chat), () => undefined);
+    expect(final.report).toBe(draft.trim());
   });
 
   it("reads at most two pages per site in a round", async () => {

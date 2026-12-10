@@ -102,6 +102,8 @@ const WRITE_RESERVE_MS = 75_000;
 const REVIEW_RESERVE_MS = 35_000;
 /** A gap round after the review runs only with this much time left: one search, read and notes pass plus the revision. */
 const GAP_ROUND_MIN_MS = WRITE_RESERVE_MS + 30_000;
+/** In the gap round, notes stop this long before the deadline so the revision still has time. */
+const REVISE_RESERVE_MS = 40_000;
 /** The longest one model call may take, per role. A slow model is abandoned for the next in the chain. */
 export const ROLE_TIMEOUT_MS: Record<ResearchRole, number> = { planner: 40_000, reader: 35_000, verifier: 40_000, writer: 100_000, reviewer: 35_000 };
 const MIN_CALL_MS = 4_000;
@@ -247,7 +249,7 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
   const snippetsBlock = () => sourceList().filter((source) => source.status !== "read").slice(0, 30).map((source) => `[${source.id}] ${source.title} — ${source.snippet.slice(0, 280)}`).join("\n");
 
   /** One round of evidence gathering: search the queries, read the best new pages (refilling blocked ones once), take notes. */
-  async function gather(round: number, fresh: string[], subQuestions: SubQuestion[]) {
+  async function gather(round: number, fresh: string[], subQuestions: SubQuestion[], reserveMs = WRITE_RESERVE_MS) {
       emit({ type: "phase", phase: "search", round, message: `Round ${round}: searching ${fresh.length} quer${fresh.length === 1 ? "y" : "ies"}` });
       const roundSources: Source[][] = await pool(fresh, SEARCH_CONCURRENCY, async (query, index) => {
         const model = settings.searchModels[(index + round - 1) % settings.searchModels.length];
@@ -295,7 +297,7 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
       let toRead = take(settings.pagesPerRound);
       const pages: { source: Source; content: string }[] = [];
       let readAttempted = false;
-      for (let attempt = 0; attempt < 2 && toRead.length && !aborted() && remaining() > WRITE_RESERVE_MS + 15_000; attempt++) {
+      for (let attempt = 0; attempt < 2 && toRead.length && !aborted() && remaining() > reserveMs + 15_000; attempt++) {
         emit({ type: "phase", phase: "read", round, message: attempt === 0 ? `Round ${round}: reading ${toRead.length} page${toRead.length === 1 ? "" : "s"}` : `Round ${round}: reading ${toRead.length} more page${toRead.length === 1 ? "" : "s"} in place of those that failed` });
         // Read twice the budget, then drop link targets and images before keeping pageChars of prose.
         const batch = toRead;
@@ -331,7 +333,7 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
         if (pages.length) {
           emit({ type: "phase", phase: "notes", round, message: `Round ${round}: taking notes from ${pages.length} page${pages.length === 1 ? "" : "s"}` });
           await pool(pages, NOTE_CONCURRENCY, async ({ source, content }) => {
-            if (aborted() || remaining() < WRITE_RESERVE_MS) return;
+            if (aborted() || remaining() < reserveMs) return;
             const extracted = await askJson("reader", [
               "You extract evidence for a research question from one web page.",
               UNTRUSTED,
@@ -339,7 +341,7 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
               "Be inclusive: background, comparisons, trade-offs and recommendations count, and so do older pages (say when the page is dated). Return an empty list only when the page is off-topic.",
               "Use only what the page states. Give at most 8 facts.",
               'Reply with JSON only: {"relevant": boolean, "facts": [{"q": "Q1", "fact": string, "quote": string}]}',
-            ].join("\n"), `Question: ${settings.question}\nSub-questions:\n${questionBlock(subQuestions)}\n\nSource [${source.id}] ${source.title}\nURL: ${source.url}${source.publishedDate ? `\nPublished: ${source.publishedDate.slice(0, 10)}` : ""}\n<page>\n${content}\n</page>`, 1_200);
+            ].join("\n"), `Question: ${settings.question}\nSub-questions:\n${questionBlock(subQuestions)}\n\nSource [${source.id}] ${source.title}\nURL: ${source.url}${source.publishedDate ? `\nPublished: ${source.publishedDate.slice(0, 10)}` : ""}\n<page>\n${content}\n</page>`, 1_200, settings.deadlineAt - reserveMs);
             const facts = Array.isArray(extracted?.facts) ? (extracted!.facts as any[]).slice(0, 8) : [];
             let added = 0;
             for (const fact of facts) {
@@ -462,14 +464,15 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
       metrics.rounds = round;
       for (const query of followUpQueries) askedQueries.add(normalizeQuery(query));
       emit({ type: "phase", phase: "gap", round, message: `Round ${round}: searching for the gaps the review found` });
-      await gather(round, followUpQueries, subQuestions);
+      await gather(round, followUpQueries, subQuestions, REVISE_RESERVE_MS);
       for (const source of sourceList()) ids.add(source.id);
     }
     if (review.verdict === "revise" && remaining() > REVIEW_RESERVE_MS - 10_000 && !aborted()) {
       emit({ type: "phase", phase: "revise", message: "Revising the report to fix the review's issues" });
       try {
-        const revised = stripUnknownCitations(await ask("writer", writerSystem, `${evidence()}\n\nYour draft:\n${report}\n\nFix these review issues; remove any claim the notes do not support:\n${[...mechanical, ...issues.map((issue) => `${issue.type}: ${issue.detail}`)].join("\n")}\n\nReturn the full revised report.`, 4_000, settings.deadlineAt - 2_000), ids);
-        if (revised.trim().length > 40) {
+        const revised = stripUnknownCitations(await ask("writer", writerSystem, `${evidence()}\n\nYour draft:\n${report}\n\nFix these review issues; remove any claim the notes do not support:\n${[...mechanical, ...issues.map((issue) => `${issue.type}: ${issue.detail}`)].join("\n")}\n\nReturn the full revised report, about as long as the draft.`, 6_000, settings.deadlineAt - 2_000), ids);
+        // A revision far shorter than the draft was most likely cut off at the token limit: keep the draft.
+        if (revised.trim().length > 40 && revised.length >= report.length * 0.6) {
           report = revised;
           emit({ type: "draft", revision: 1, chars: report.length });
         }
