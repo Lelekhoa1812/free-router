@@ -64,6 +64,22 @@ Last reviewed: 9 December 2026.
 | Real quota/concurrency/fault suite | Local Redis integration | Quota ledger and route tests run against mocked Redis; `pnpm test:quota:redis` runs concurrent reserve/settle through an Upstash-compatible HTTP fixture over a real Redis, includes two independent worker processes sharing one window, and uses a Redis 7.2.5 service container in CI. Multi-instance deployment races, eviction, epoch-loss, isolated Mongo concurrency and fault-injection gates remain |
 | Live capability certification | Initial probe snapshot only | Re-run bounded current probes; no capability should be considered newly certified from this table |
 
+## Production incident: Redis allowance spent (2026-12-11)
+
+- Upstash refused scripts and writes with `ERR max requests limit exceeded. Limit: 500000, Usage: 500000`. Chat, search, extract and research all failed: chat with that message, search with 503 `dependency_unavailable`, research with 503 before it started. Mongo was unaffected.
+- PING and GET still succeeded, so `/api/health/ready` reported `ready`. It now runs a trivial script and reports `degraded` with Redis `unavailable`. Verified in production after deploy.
+- Load: the admin overview showed 4,804 gateway requests in 24 hours. Each attempt uses about 7 commands (admission script, quota reserve, lease release, quota settle, cursor), and fallback chains repeat that per attempt. `releaseAdmission` now frees all leases in one script, saving two commands per attempt. At this volume the monthly allowance still runs out before the month ends, so capacity needs a decision (upgrade, a second database, or fewer commands per request).
+- Status: the gateway stays down until the Upstash allowance resets or capacity is added.
+
+## Playground research: evaluation (2026-12-11)
+
+- Production, before the Redis outage: EU AI Act (standard depth, Exa and Tavily) took 187 s with 3 rounds. The third round ran the reviewer's gap queries. 12 pages read, 0 citations to unknown sources, 17 sources cited, 9 of them with notes, no degraded states. The reviewer answered on the third model in its chain.
+- nginx HTTP/3 (quick depth): every writer model failed, so the run returned the notes-only report with `WRITER_FALLBACK`. Took 180 s.
+- A second run started while one was in progress got 409 `research_in_progress`, as designed.
+- Each search provider read its pages: Exa 2 of 2, Tavily 1 of 2, Firecrawl 1 of 2. The other page on each failed with `target_http_error` from the target site.
+- Direct live run (PostgreSQL 18 vs MySQL 9): 12 pages read, 71 notes kept, 0 dropped by the quote check, 53 model calls, 185 s.
+- Not verified: the last two evaluation questions (Australian EVs, a fictional city) hit the Redis outage and returned 503.
+
 ## Immediate release blockers
 
 1. Add complete field validation and per-profile parameter translation, including Ajv-backed strict JSON Schema validation before output release.
