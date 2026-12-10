@@ -3,10 +3,13 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { runResearch, type ResearchEvent } from "@/lib/research/agent";
 import { gatewayResearchDeps } from "@/lib/research/gateway-deps";
+import { acquireLock, releaseLock } from "@/lib/redis";
 import { RESEARCH_TOTAL_MS, resolveRoleModels, validateResearchBody } from "@/lib/research/settings";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+/** One research run at a time across the gateway: two runs share the same free provider limits and slow each other down. */
+const RESEARCH_LOCK = "fr:v1:research:lock";
 
 export async function POST(request: Request) {
   if (!await getAdminSession()) return jsonError(401, "Unauthorized", "unauthorized");
@@ -21,6 +24,11 @@ export async function POST(request: Request) {
   }
   const validated = validateResearchBody(parsed);
   if (validated.error) return jsonError(validated.error.status, validated.error.message, "invalid_request", requestId, validated.error.param);
+
+  let locked = false;
+  try { locked = await acquireLock(RESEARCH_LOCK, requestId, RESEARCH_TOTAL_MS + 20_000); }
+  catch { return jsonError(503, "The coordination store is unavailable, so a research run cannot start.", "dependency_unavailable", requestId); }
+  if (!locked) return jsonError(409, "Another research run is in progress. Wait for it to finish or stop it first.", "research_in_progress", requestId);
 
   const deadlineAt = startedAt + RESEARCH_TOTAL_MS;
   const settings = { ...validated.settings!, models: resolveRoleModels(validated.settings!.models), deadlineAt, today: new Date().toISOString().slice(0, 10) };
@@ -47,6 +55,7 @@ export async function POST(request: Request) {
           send("failure", { requestId, message: error instanceof Error ? error.message : "The research run failed." });
         } finally {
           clearInterval(heartbeat);
+          await releaseLock(RESEARCH_LOCK, requestId).catch(() => undefined);
           if (!closed) { closed = true; try { controller.close(); } catch { /* The client disconnected. */ } }
         }
       })();

@@ -48,3 +48,11 @@ export async function beginLoginAttempt(ip:string){
 }
 /** Clear the per-source window after a successful sign-in; the shared window expires on its own. */
 export async function clearLoginFailures(ip:string){await getRedis().del(`fr:v1:login:${ip}`);}
+/** Takes a named lock held by `owner` for `ttlMs`; returns false when someone else holds it. */
+export async function acquireLock(key: string, owner: string, ttlMs: number) {
+  return (await getRedis().set(key, owner, { nx: true, px: ttlMs })) === "OK";
+}
+/** Releases a lock only if `owner` still holds it. */
+export async function releaseLock(key: string, owner: string) {
+  await getRedis().eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0", [key], [owner]);
+}

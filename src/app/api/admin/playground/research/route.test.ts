@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), runResearch: vi.fn(), gatewayResearchDeps: vi.fn(() => ({ marker: "deps" })) }));
+const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), runResearch: vi.fn(), gatewayResearchDeps: vi.fn(() => ({ marker: "deps" })), acquireLock: vi.fn(), releaseLock: vi.fn() }));
+vi.mock("@/lib/redis", () => ({ acquireLock: mocks.acquireLock, releaseLock: mocks.releaseLock }));
 vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
 vi.mock("@/lib/research/agent", async () => ({ ...await vi.importActual<any>("@/lib/research/agent"), runResearch: mocks.runResearch }));
 vi.mock("@/lib/research/gateway-deps", () => ({ gatewayResearchDeps: mocks.gatewayResearchDeps }));
@@ -16,6 +17,8 @@ describe("POST /api/admin/playground/research", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getAdminSession.mockResolvedValue({ email: "owner@example.test" });
+    mocks.acquireLock.mockResolvedValue(true);
+    mocks.releaseLock.mockResolvedValue(undefined);
     mocks.runResearch.mockImplementation(async (_settings: unknown, _deps: unknown, emit: (event: any) => void) => {
       emit({ type: "phase", phase: "plan", message: "Planning" });
       const final = { type: "final", report: "Answer [1].", sources: [], notes: [], coverage: [], review: null, metrics: {}, stopReason: "Rounds used up" };
@@ -50,6 +53,22 @@ describe("POST /api/admin/playground/research", () => {
     expect(Array.isArray(settings.models.planner)).toBe(true);
     expect(settings.deadlineAt - Date.now()).toBeLessThanOrEqual(285_000);
     expect(mocks.gatewayResearchDeps).toHaveBeenCalledWith(expect.objectContaining({ origin: "https://freerouter.test" }));
+  });
+
+  it("allows one run at a time and releases the lock when the run ends", async () => {
+    mocks.acquireLock.mockResolvedValueOnce(false);
+    const busy = await POST(request());
+    expect(busy.status).toBe(409);
+    expect(await busy.json()).toMatchObject({ error: { code: "research_in_progress" } });
+    expect(mocks.runResearch).not.toHaveBeenCalled();
+    await (await POST(request())).text();
+    const [, owner] = mocks.acquireLock.mock.calls[1];
+    expect(mocks.releaseLock).toHaveBeenCalledWith("fr:v1:research:lock", owner);
+  });
+
+  it("refuses to start when the lock store is unreachable", async () => {
+    mocks.acquireLock.mockRejectedValueOnce(new Error("redis down"));
+    expect((await POST(request())).status).toBe(503);
   });
 
   it("reports a run that throws as a failure event", async () => {

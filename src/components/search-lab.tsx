@@ -175,7 +175,7 @@ function CompareProviders({ searchModels, loading, onDone }: { searchModels: Sea
 
 type Source = { id: number; url: string; title: string; snippet: string; publishedDate: string | null; query: string; searchModel: string; round: number; status: "found" | "read" | "read_failed"; readSource?: string; readError?: string; chars?: number };
 type Coverage = { id: string; status: "answered" | "partial" | "missing"; note: string };
-type Review = { verdict: "pass" | "revise"; score: number | null; issues: { type: string; detail: string }[]; mechanical: string[]; followUpQueries?: string[] };
+type Review = { verdict: "pass" | "revise" | "unavailable"; score: number | null; issues: { type: string; detail: string }[]; mechanical: string[]; followUpQueries?: string[] };
 type TimelineItem = { at: number; kind: string; text: string; tone?: "ok" | "warn" | "fail" };
 type AgentState = {
   requestId?: string;
@@ -189,8 +189,10 @@ type AgentState = {
   report: string;
   metrics: any;
   stopReason?: string;
+  degraded?: { code: string; detail: string }[];
   draftChars?: number;
 };
+const LAST_RUN_KEY = "freerouter:research:last-run";
 const EMPTY_AGENT: AgentState = { subQuestions: [], coverage: [], sources: [], timeline: [], review: null, report: "", metrics: null };
 const ROLES = [
   { id: "planner", label: "Planner", detail: "Splits the question and writes queries" },
@@ -215,6 +217,20 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
   const abortRef = useRef<AbortController | null>(null);
   const elapsed = useRunClock(busy, startedAt);
   useEffect(() => { if (!selected.length && searchModels.length) setSelected(searchModels.slice(0, 2).map((model) => model.id)); }, [searchModels, selected.length]);
+  // Keep the last finished run in this browser, so a reload does not lose the report.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_RUN_KEY) || "null");
+      if (saved?.state?.report) { setState(saved.state); setQuestion(saved.question || ""); setPhase(`Last run, finished ${new Date(saved.savedAt).toLocaleString()}`); }
+    } catch { /* Ignore an unreadable saved run. */ }
+  }, []);
+  useEffect(() => {
+    if (busy || !state.report || !state.metrics) return;
+    try {
+      const value = JSON.stringify({ savedAt: Date.now(), question, state });
+      if (value.length < 1_500_000) localStorage.setItem(LAST_RUN_KEY, value);
+    } catch { /* Storage full or disabled: the run is simply not kept. */ }
+  }, [busy, state, question]);
   const chatOptions = useMemo(() => ["auto", "fr-fast", "fr-code", "fr-quality", ...chatModels.filter((model) => model.status === "ready").map((model) => model.id)].filter((value, index, list) => list.indexOf(value) === index), [chatModels]);
 
   function log(item: Omit<TimelineItem, "at">, at: number) {
@@ -234,7 +250,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
     if (event === "search") log({ kind: "search", text: `${data.model}: “${data.query}” → ${data.error ? data.error : `${data.results} results, ${data.newSources} new`}`, tone: data.error ? "fail" : undefined }, at);
     if (event === "sources") setState((current) => ({ ...current, sources: data.sources }));
     if (event === "read") log({ kind: "read", text: data.ok ? `Read [${data.sourceId}] · ${data.chars.toLocaleString()} characters${data.source === "provider" ? " (provider text)" : ""}` : `Could not read [${data.sourceId}] · ${data.error}`, tone: data.ok ? "ok" : "warn" }, at);
-    if (event === "notes") log({ kind: "notes", text: `Notes from [${data.sourceId}]: ${data.added} fact${data.added === 1 ? "" : "s"}`, tone: data.added ? "ok" : undefined }, at);
+    if (event === "notes") log({ kind: "notes", text: `Notes from [${data.sourceId}]: ${data.added} fact${data.added === 1 ? "" : "s"}${data.rejected ? `; ${data.rejected} dropped because the quote is not on the page` : ""}`, tone: data.rejected ? "warn" : data.added ? "ok" : undefined }, at);
     if (event === "verify") {
       setState((current) => ({ ...current, coverage: data.coverage }));
       log({ kind: "verify", text: `Round ${data.round} check: ${data.coverage.map((item: Coverage) => `${item.id} ${item.status}`).join(", ")}${data.sufficient ? " · sufficient" : data.nextQueries.length ? ` · next: ${data.nextQueries.join(" · ")}` : ""}` }, at);
@@ -242,7 +258,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
     if (event === "draft") { setState((current) => ({ ...current, draftChars: data.chars })); log({ kind: "draft", text: data.revision ? `Revised report · ${data.chars.toLocaleString()} characters` : `Draft report · ${data.chars.toLocaleString()} characters` }, at); }
     if (event === "review") { setState((current) => ({ ...current, review: data.review })); log({ kind: "review", text: `Review: ${data.review.verdict}${data.review.score ? ` · score ${data.review.score}/10` : ""} · ${data.review.issues.length + data.review.mechanical.length} issue${data.review.issues.length + data.review.mechanical.length === 1 ? "" : "s"}`, tone: data.review.verdict === "pass" ? "ok" : "warn" }, at); }
     if (event === "final") {
-      setState((current) => ({ ...current, report: data.report, sources: data.sources, coverage: data.coverage, review: data.review, metrics: data.metrics, stopReason: data.stopReason }));
+      setState((current) => ({ ...current, report: data.report, sources: data.sources, coverage: data.coverage, review: data.review, metrics: data.metrics, stopReason: data.stopReason, degraded: data.degraded ?? [] }));
       log({ kind: "final", text: `Finished: ${data.stopReason}`, tone: "ok" }, at);
       setPhase(data.report ? "Research completed" : data.stopReason);
       if (!data.report) setError(data.stopReason);
@@ -321,7 +337,10 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
         <div><span>Sources found</span><b>{state.sources.length || "—"}</b></div>
       </div>
       {state.stopReason && <div className="run-route"><span>Stopped because</span><b>{state.stopReason}</b></div>}
-      {state.review && <div className={`lab-review ${state.review.verdict}`}><b>Review: {state.review.verdict === "pass" ? "passed" : "revision requested"}{state.review.score ? ` · ${state.review.score}/10` : ""}</b>{[...state.review.mechanical.map((detail) => ({ type: "citation check", detail })), ...state.review.issues].slice(0, 6).map((issue, index) => <span key={index}><i>{issue.type}</i> {issue.detail}</span>)}{state.review.followUpQueries?.length ? <span><i>gap search</i> {state.review.followUpQueries.join(" · ")}</span> : null}</div>}
+      {state.metrics?.notesRejected ? <div className="run-route"><span>Facts dropped (quote not on the page)</span><b>{state.metrics.notesRejected}</b></div> : null}
+      {state.metrics?.citedSources ? <div className="run-route"><span>Citations backed by read pages</span><b>{state.metrics.citedWithNotes} of {state.metrics.citedSources} cited sources</b></div> : null}
+      {state.degraded?.length ? <div className="lab-review revise" role="status"><b>Ran with less than planned</b>{state.degraded.map((item) => <span key={item.code}><i>{item.code.toLowerCase().replace(/_/g, " ")}</i> {item.detail}</span>)}</div> : null}
+      {state.review && <div className={`lab-review ${state.review.verdict}`}><b>Review: {state.review.verdict === "pass" ? "passed" : state.review.verdict === "unavailable" ? "unavailable (no reviewer answered)" : "revision requested"}{state.review.score ? ` · ${state.review.score}/10` : ""}</b>{[...state.review.mechanical.map((detail) => ({ type: "citation check", detail })), ...state.review.issues].slice(0, 6).map((issue, index) => <span key={index}><i>{issue.type}</i> {issue.detail}</span>)}{state.review.followUpQueries?.length ? <span><i>gap search</i> {state.review.followUpQueries.join(" · ")}</span> : null}</div>}
       <div className="answer-panel">
         <div className="answer-panel-head"><div className="lab-view" role="tablist" aria-label="Research output"><button role="tab" aria-selected={view === "report"} className={view === "report" ? "active" : ""} onClick={() => setView("report")}>Report</button><button role="tab" aria-selected={view === "sources"} className={view === "sources" ? "active" : ""} onClick={() => setView("sources")}>Sources {state.sources.length ? `(${state.sources.length})` : ""}</button><button role="tab" aria-selected={view === "timeline"} className={view === "timeline" ? "active" : ""} onClick={() => setView("timeline")}>Timeline {state.timeline.length ? `(${state.timeline.length})` : ""}</button></div>{state.report && view === "report" && <button className="text-button" onClick={() => void copyReport()}>{copied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy with sources</>}</button>}</div>
         {view === "report" ? (state.report ? <MarkdownPreview content={linked} untrusted /> : <div className="markdown-empty">{busy ? (state.draftChars ? "Finishing the report…" : "The cited report will appear here when the rounds finish.") : "Start a research run to get a cited report."}</div>)
