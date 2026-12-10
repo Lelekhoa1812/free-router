@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, Globe, HardDrive, Image as ImageIcon, Languages, Layers3, Mic, Radio, RefreshCw, Search, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
 import { MarkdownPreview } from "@/components/markdown-preview";
-import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSearchPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, buildTranslationPlaygroundBody, extractPlaygroundModels, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
+import { PlaygroundHeader, ServiceInspector, formatDuration, useRunClock, useServiceModels, type ServiceRun } from "@/components/playground-kit";
+import { SearchLab } from "@/components/search-lab";
+import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, buildTranslationPlaygroundBody, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
 const ATLAS_FREE_CAPACITY = 512 * MB;
@@ -18,11 +19,6 @@ function formatBytes(value: number) {
   if (!Number.isFinite(value) || value < 0) return "—";
   if (value < MB) return `${(value / 1000).toFixed(0)} KB`;
   return `${(value / MB).toFixed(1)} MB`;
-}
-
-function formatDuration(value: number | null) {
-  if (value === null || !Number.isFinite(value)) return "—";
-  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
 }
 
 function Metric({ label, value, detail, icon: Icon, tone = "neutral" }: { label: string; value: string; detail: string; icon: typeof Database; tone?: string }) {
@@ -150,7 +146,7 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-search" aria-selected={mode === "search"} aria-controls="play-panel" className={mode === "search" ? "active" : ""} onClick={() => setMode("search")}><Search size={14} /> Search <span>Web</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : mode === "translation" ? <TranslationPlayground onDone={onDone} /> : mode === "search" ? <SearchPlayground onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : mode === "translation" ? <TranslationPlayground onDone={onDone} /> : mode === "search" ? <SearchLab models={models} onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -240,56 +236,6 @@ function ChatPlayground({ models, onDone }: PlaygroundProps) {
       <div className="answer-panel"><div className="answer-panel-head"><span>STREAMED OUTPUT</span><div className="answer-panel-actions">{busy && <span className="answer-live"><i aria-hidden="true" /> Receiving tokens</span>}<div className="output-mode-switch" role="group" aria-label="Output display mode"><button type="button" aria-label="Raw output" title="Raw output" aria-pressed={outputMode === "raw"} onClick={() => setOutputMode("raw")}><Code2 size={13} aria-hidden="true" /></button><button type="button" aria-label="Preview output" title="Preview output" aria-pressed={outputMode === "preview"} onClick={() => setOutputMode("preview")}><Eye size={13} aria-hidden="true" /></button></div></div></div>{outputMode === "raw" ? <pre aria-live="polite" aria-label="Raw model response">{answer || (busy ? "Waiting for the first model token…" : "The model response will appear here as it streams.")}</pre> : answer ? <MarkdownPreview content={answer} /> : <div className="markdown-empty">{busy ? "Waiting for the first model token…" : "The formatted model response will appear here as it streams."}</div>}</div>
     </aside>
   </div>;
-}
-
-type ServiceRun = { requestId?: string; model?: string; provider?: string; durationMs?: number; usage?: Record<string, unknown>; [key: string]: unknown };
-
-function useServiceModels(path: string, fallback: PlaygroundServiceModel[] = []) {
-  const [models, setModels] = useState<PlaygroundServiceModel[]>(fallback);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch(path, { cache: "no-store", signal: controller.signal }).then(async (response) => {
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.error?.message || `Model discovery failed (${response.status})`);
-      const rows = extractPlaygroundModels(data);
-      if (rows.length) setModels(rows);
-      setError("");
-    }).catch((cause) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Model discovery is unavailable.");
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [path]);
-  return { models, loading, error };
-}
-
-function useRunClock(busy: boolean, startedAt: number | null) {
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!busy || startedAt === null) return;
-    const timer = window.setInterval(() => setElapsed(Date.now() - startedAt), 200);
-    return () => window.clearInterval(timer);
-  }, [busy, startedAt]);
-  return elapsed;
-}
-
-function PlaygroundHeader({ kicker, title, description, status }: { kicker: string; title: string; description: string; status?: string }) {
-  return <div className="play-section-title"><div><span className="ops-kicker">{kicker}</span><h3>{title}</h3><p>{description}</p></div>{status && <span className="endpoint-protocol"><i aria-hidden="true" />{status}</span>}</div>;
-}
-
-function ServiceInspector({ title, busy, error, phase, startedAt, metrics, requestId, output, children }: { title: string; busy: boolean; error: string; phase: string; startedAt: number | null; metrics: ServiceRun | null; requestId?: string; output?: string; children?: ReactNode }) {
-  const elapsed = useRunClock(busy, startedAt);
-  const duration = metrics?.durationMs ?? (busy && startedAt ? elapsed : null);
-  const status = error ? "failed" : busy ? "running" : metrics ? "complete" : "idle";
-  return <aside className="play-inspector" aria-label={`${title} run inspector`}>
-    <div className="play-inspector-head"><div><span className="ops-kicker">RUN DETAILS</span><h3>{title}</h3></div><span className={`run-state ${status}`}><i aria-hidden="true" />{error ? "Failed" : busy ? "In progress" : metrics ? "Complete" : "Idle"}</span></div>
-    <div className="run-phase"><span className={busy ? "phase-pulse" : "phase-dot"} aria-hidden="true" />{phase}<small>{formatDuration(duration ?? null)}</small></div>
-    <div className="run-metrics-grid"><div><span>Duration</span><b>{formatDuration(duration ?? null)}</b></div><div><span>Provider</span><b>{metrics?.provider || "—"}</b></div><div><span>Model</span><b className="mono">{metrics?.model || "—"}</b></div><div><span>Request ID</span><b className="mono">{requestId || metrics?.requestId || "—"}</b></div></div>
-    {children}
-    {error && <div className="play-error" role="alert">{error}</div>}
-    <div className="answer-panel"><div className="answer-panel-head"><span>{output ? "RESPONSE" : "RESPONSE PREVIEW"}</span></div><pre aria-live="polite">{output || (busy ? "Waiting for response…" : "Your result will appear here after a request.")}</pre></div>
-  </aside>;
 }
 
 function DecisionPlayground({ onDone }: { onDone: (id: string) => void }) {
@@ -679,68 +625,6 @@ function TranslationPlayground({ onDone }: { onDone: (id: string) => void }) {
       {first && <div className="embedding-result-summary"><div><span>Languages</span><b>{result.source} → {result.target}</b></div><div><span>Match</span><b>{first.match === null ? "—" : first.match.toFixed(2)}</b></div><div><span>Characters</span><b>{result.usage?.characters ?? "—"}</b></div></div>}
       {first && <p className="translation-output" lang={result.target}>{first.text}</p>}
       {first && <p className="muted">A match of 1 means a human translation memory matched exactly; machine translation usually scores 0.85.</p>}
-    </ServiceInspector>
-  </div>;
-}
-
-function SearchPlayground({ onDone }: { onDone: (id: string) => void }) {
-  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/search/models");
-  const [model, setModel] = useState("");
-  const [query, setQuery] = useState("Recent research on retrieval-augmented generation evaluation");
-  const [numResults, setNumResults] = useState(5);
-  const [contents, setContents] = useState<"none" | "highlights" | "text">("highlights");
-  const [domains, setDomains] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState("Ready to search");
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<any>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const elapsed = useRunClock(busy, startedAt);
-
-  useEffect(() => {
-    if (!model && models.length) setModel(models[0].id);
-  }, [models, model]);
-
-  async function run() {
-    if (busy || !model) return;
-    const started = Date.now(); setStartedAt(started); setBusy(true); setPhase("Searching the web with the selected model…"); setError(""); setResult(null);
-    const aborter = new AbortController(); abortRef.current = aborter;
-    try {
-      const payload = buildSearchPlaygroundBody(model, query, numResults, contents, domains);
-      const response = await fetch("/api/admin/playground/search", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload), signal: aborter.signal });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.error?.message || `Search request failed (${response.status})`);
-      setResult({ ...data, durationMs: Date.now() - started, provider: model.split("/")[0] });
-      setPhase("Search completed"); onDone(data?.request_id || "search-playground");
-    } catch (cause) {
-      if (cause instanceof Error && cause.name === "AbortError") setPhase("Cancelled");
-      else { setError(cause instanceof Error ? cause.message : "Search request failed."); setPhase("Search failed"); }
-    } finally { abortRef.current = null; setBusy(false); setStartedAt(null); }
-  }
-
-  const rows = (result?.data ?? []) as Array<{ index: number; title: string | null; url: string; published_date: string | null; author: string | null; text?: string; highlights?: string[] }>;
-  const summary = result ? JSON.stringify({ object: result.object, model: result.model, results: rows.length, usage: result.usage }, null, 2) : "";
-  return <div className="playground-layout" aria-label="Search playground">
-    <section className="play-composer" aria-label="Search request composer">
-      <PlaygroundHeader kicker="WEB SEARCH" title="Search the web for pages that answer a query" description="The chosen provider returns up to ten ranked pages, with highlights or page text. Each search spends part of a slot's free allowance." status="Non-streaming API" />
-      <label className="play-control embedding-model-control">Search model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}><option value="" disabled>{loading ? "Loading search models…" : "Select a search model"}</option>{models.map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}</select></label>
-      {modelsError && <div className="playground-inline-note" role="status">Model discovery failed: {modelsError}</div>}
-      {!loading && !models.length && <div className="playground-empty-models"><Search size={18}/><b>No search models are enabled</b><span>Add an Exa, Tavily or Firecrawl API key on the Providers page. A model is enabled once a live search with that provider has passed.</span></div>}
-      <label className="play-control prompt-control">Query <span className="optional-label">{query.length.toLocaleString()} of 2,000 characters</span><textarea className="field prompt-area embedding-input" value={query} maxLength={2000} onChange={(event) => setQuery(event.target.value)} disabled={busy} /></label>
-      <div className="play-control-row">
-        <label className="play-control">Results<input className="field" type="number" min={1} max={10} value={numResults} onChange={(event) => setNumResults(Number(event.target.value))} disabled={busy} /></label>
-        <label className="play-control">Contents<select className="field" value={contents} onChange={(event) => setContents(event.target.value as "none" | "highlights" | "text")} disabled={busy}><option value="highlights">Highlights</option><option value="text">Page text</option><option value="none">Links only</option></select></label>
-      </div>
-      <label className="play-control">Only these domains <span className="optional-label">Optional, comma separated</span><input className="field" value={domains} placeholder="arxiv.org, acm.org" onChange={(event) => setDomains(event.target.value)} disabled={busy} /></label>
-      <div className="play-submit-row"><p><Search size={14} /> Each provider's free allowance is separate and resets monthly; a search spends part of the chosen slot's allowance.<small>{modelsError ? "Model list may be stale" : `${models.length} search model${models.length === 1 ? "" : "s"}`}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!model || !query.trim()}><Search size={15} /> Search</button>}</div>
-      {busy && <div className="playground-advanced-row"><span>{phase}</span><span>{formatDuration(elapsed)}</span></div>}
-      {error && <div className="play-error" role="alert">{error}</div>}
-    </section>
-    <ServiceInspector title="Search inspector" busy={busy} error={error} phase={phase} startedAt={startedAt} metrics={result} requestId={result?.request_id} output={summary}>
-      {result && <div className="embedding-result-summary"><div><span>Results</span><b>{rows.length}</b></div><div><span>{typeof result.usage?.credits === "number" ? "Credits used" : "Provider estimate"}</span><b>{typeof result.usage?.cost_usd === "number" ? `$${result.usage.cost_usd.toFixed(4)}` : typeof result.usage?.credits === "number" ? String(result.usage.credits) : "—"}</b></div><div><span>Search time</span><b>{typeof result.usage?.search_time_ms === "number" ? `${result.usage.search_time_ms} ms` : "—"}</b></div></div>}
-      {result && !rows.length && <p className="muted">No pages found for this query.</p>}
-      {rows.length > 0 && <ol className="rerank-results search-results" aria-label="Search results">{rows.map((row) => <li key={`${row.index}-${row.url}`}><span className="rerank-rank">#{row.index + 1}</span><span className="search-result-body"><a href={row.url} target="_blank" rel="noopener noreferrer nofollow">{row.title || row.url}</a><small>{new URL(row.url).hostname}{row.published_date ? ` · ${row.published_date.slice(0, 10)}` : ""}{row.author ? ` · ${row.author}` : ""}</small>{row.highlights?.map((highlight, index) => <span key={index} className="search-highlight">{highlight}</span>)}{row.text ? <span className="search-highlight">{row.text.length > 600 ? `${row.text.slice(0, 600)}…` : row.text}</span> : null}</span></li>)}</ol>}
     </ServiceInspector>
   </div>;
 }

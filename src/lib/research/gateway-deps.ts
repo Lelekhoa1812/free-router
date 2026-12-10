@@ -1,0 +1,87 @@
+import { ObjectId } from "mongodb";
+import { POST as chatCompletions } from "@/app/v1/chat/completions/route";
+import { bindInternalClient, type ClientKey } from "@/lib/auth/client";
+import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
+import { dispatchSearch } from "@/lib/providers/search-routing";
+import { readSearchResults } from "@/lib/providers/search-reading";
+import type { ChatCall, ResearchDeps } from "@/lib/research/agent";
+
+/**
+ * The Playground's research agent. Its model calls go through the gateway's own chat route in process,
+ * so every call gets the same alias failover, admission, quota and request records as a client call. The
+ * calls are recorded under this fixed internal key id, which no client token can authenticate as.
+ */
+/** Searches and page reads of research runs are admitted and recorded under this client id, apart from manual Playground use. */
+export const RESEARCH_CLIENT_ID = "admin-playground-research";
+const AGENT_KEY: ClientKey = { _id: new ObjectId("00000000000000000000a9e7"), name: "Playground research agent", scopes: ["chat"], status: "active", allowJevRouting: false };
+
+export function chatDep(origin: string): ResearchDeps["chat"] {
+  return async (call: ChatCall) => {
+    const started = Date.now();
+    const internal = new Request(`${origin}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: call.model,
+        messages: [{ role: "system", content: call.system }, { role: "user", content: call.user }],
+        max_completion_tokens: call.maxTokens,
+        stream: false,
+        stream_options: { include_usage: true },
+      }),
+      signal: AbortSignal.any([AbortSignal.timeout(call.timeoutMs), ...(call.signal ? [call.signal] : [])]),
+    });
+    bindInternalClient(internal, AGENT_KEY);
+    const response = await chatCompletions(internal);
+    const body = await response.json().catch(() => null) as any;
+    if (!response.ok) throw new Error(body?.error?.message ? `${body.error.message} (HTTP ${response.status})` : `Model call failed (HTTP ${response.status})`);
+    const content = body?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) throw new Error("The model returned no text.");
+    return { content, resolvedModel: response.headers.get("x-freerouter-resolved-model") || call.model, usage: body?.usage, durationMs: Date.now() - started };
+  };
+}
+
+export function searchDep(requestId: string): ResearchDeps["search"] {
+  let count = 0;
+  return async ({ model, query, numResults, signal }) => {
+    const profile = SEARCH_MODEL_BY_ID.get(model);
+    if (!profile) throw new Error(`${model} is not a search model.`);
+    const started = Date.now();
+    const result = await dispatchSearch({ requestId: `${requestId}_s${++count}`, clientId: RESEARCH_CLIENT_ID, model: profile, request: { model, query: query.slice(0, 400), numResults, contents: "highlights" }, signal });
+    if (!result.ok) {
+      const body = await result.response.json().catch(() => null) as any;
+      throw new Error(body?.error?.message || `Search failed (HTTP ${result.response.status})`);
+    }
+    return {
+      results: result.value.results.map((item) => ({ title: item.title, url: item.url, publishedDate: item.publishedDate, highlights: item.highlights, text: item.text })),
+      credits: result.value.credits ?? null,
+      costUsd: result.value.costUsd,
+      durationMs: Date.now() - started,
+    };
+  };
+}
+
+export function readDep(requestId: string, deadlineAt: number): ResearchDeps["read"] {
+  let round = 0;
+  return async ({ hits, maxChars, signal }) => {
+    round += 1;
+    const outcomes = await readSearchResults({
+      requestId: `${requestId}_p${round}`,
+      clientId: RESEARCH_CLIENT_ID,
+      results: hits.map((hit) => ({ title: hit.title, url: hit.url, publishedDate: hit.publishedDate, author: null, favicon: null, ...(hit.text ? { text: hit.text } : {}) })),
+      count: hits.length,
+      maxChars,
+      // A stalled page must not hold up the round: each read gets about 25 s, and the writer keeps its share of the run.
+      deadlineAt: Math.min(deadlineAt - 75_000, Date.now() + 28_000),
+      signal,
+    });
+    return outcomes.map((outcome) => "page" in outcome
+      ? { index: outcome.index, content: outcome.page.content, title: outcome.page.title, finalUrl: outcome.page.final_url, truncated: outcome.page.truncated, source: outcome.page.source }
+      : { index: outcome.index, error: outcome.error.code });
+  };
+}
+
+
+/** The research agent's dependencies wired to the gateway's real chat, search and Reader routes. */
+export function gatewayResearchDeps(input: { origin: string; requestId: string; deadlineAt: number }): ResearchDeps {
+  return { chat: chatDep(input.origin), search: searchDep(input.requestId), read: readDep(input.requestId, input.deadlineAt), now: Date.now };
+}

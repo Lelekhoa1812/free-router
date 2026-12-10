@@ -131,10 +131,69 @@ export function buildTranslationPlaygroundBody(model: string, text: string, sour
   return { model, input: text, source: source.trim(), target: target.trim() };
 }
 
-export function buildSearchPlaygroundBody(model: string, query: string, numResults: number, contents: "none" | "highlights" | "text", includeDomains: string) {
+export function buildSearchPlaygroundBody(model: string, query: string, numResults: number, contents: "none" | "highlights" | "text", includeDomains: string, readResults = 0, readMaxChars = 12_000) {
   if (!model || model.startsWith("fr-")) throw new Error("Choose a concrete search model; aliases are not supported.");
   if (!query.trim()) throw new Error("Enter a search query.");
   if (!Number.isInteger(numResults) || numResults < 1 || numResults > 10) throw new Error("Results must be a whole number from 1 to 10.");
+  if (!Number.isInteger(readResults) || readResults < 0 || readResults > 5) throw new Error("Pages to read must be a whole number from 0 to 5.");
   const domains = includeDomains.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
-  return { model, query: query.trim(), num_results: numResults, contents, ...(domains.length ? { include_domains: domains } : {}) };
+  return { model, query: query.trim(), num_results: numResults, contents, ...(domains.length ? { include_domains: domains } : {}), ...(readResults > 0 ? { read_results: Math.min(readResults, numResults), read_max_chars: readMaxChars } : {}) };
+}
+
+export type ResearchDepth = "quick" | "standard" | "deep";
+/** Depth presets sized so a run finishes inside the research route's 285 s budget on free models. */
+export const RESEARCH_DEPTHS: Record<ResearchDepth, { label: string; detail: string; max_rounds: number; queries_per_round: number; results_per_query: number; pages_per_round: number; page_chars: number }> = {
+  quick: { label: "Quick", detail: "1 round · 2 queries · 3 pages", max_rounds: 1, queries_per_round: 2, results_per_query: 5, pages_per_round: 3, page_chars: 6_000 },
+  standard: { label: "Standard", detail: "2 rounds · 3 queries · 4 pages", max_rounds: 2, queries_per_round: 3, results_per_query: 5, pages_per_round: 4, page_chars: 8_000 },
+  deep: { label: "Deep", detail: "3 rounds · 3 queries · 5 pages", max_rounds: 3, queries_per_round: 3, results_per_query: 6, pages_per_round: 5, page_chars: 8_000 },
+};
+
+export function buildResearchPlaygroundBody(question: string, searchModels: string[], depth: ResearchDepth, models: Record<string, string>) {
+  if (!question.trim()) throw new Error("Enter a research question.");
+  if (question.trim().length > 2_000) throw new Error("The question must be at most 2,000 characters.");
+  if (!searchModels.length) throw new Error("Choose at least one search model.");
+  const { label: _label, detail: _detail, ...preset } = RESEARCH_DEPTHS[depth];
+  return { question: question.trim(), search_models: searchModels.slice(0, 3), models, ...preset };
+}
+
+/** Splits a buffered server-sent event stream into complete events, returning the unfinished tail. */
+export function parseSseFrames(buffer: string): { events: { event: string; data: any }[]; rest: string } {
+  const frames = buffer.split(/\r?\n\r?\n/);
+  const rest = frames.pop() ?? "";
+  const events: { event: string; data: any }[] = [];
+  for (const frame of frames) {
+    const lines = frame.split(/\r?\n/);
+    const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim() || "message";
+    const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
+    if (!data) continue;
+    try { events.push({ event, data: JSON.parse(data) }); } catch { /* Skip a malformed frame. */ }
+  }
+  return { events, rest };
+}
+
+export interface CompareRun { model: string; urls: string[]; durationMs: number | null; error?: string }
+
+/** For each provider in a comparison: how many of its results no other provider found, and the URLs every provider found. */
+export function compareSearchRuns(runs: CompareRun[]) {
+  const key = (url: string) => { try { const parsed = new URL(url); return `${parsed.hostname.replace(/^www\./, "")}${parsed.pathname.replace(/\/+$/, "")}`; } catch { return url; } };
+  const sets = runs.map((run) => new Set(run.urls.map(key)));
+  const ok = runs.map((run, index) => ({ run, set: sets[index] })).filter((entry) => !entry.run.error);
+  const shared = ok.length > 1 ? [...ok[0].set].filter((url) => ok.every((entry) => entry.set.has(url))) : [];
+  return {
+    shared,
+    perModel: runs.map((run, index) => ({
+      model: run.model,
+      results: sets[index].size,
+      unique: [...sets[index]].filter((url) => sets.every((other, otherIndex) => otherIndex === index || !other.has(url))).length,
+    })),
+  };
+}
+
+/** Turns [n] citations into links to their sources; a number with no source is left as plain text. */
+export function linkCitations(report: string, sources: { id: number; url: string }[]): string {
+  const byId = new Map(sources.map((source) => [source.id, source.url]));
+  return report.replace(/\[(\d{1,3})\](?!\()/g, (match, id) => {
+    const url = byId.get(Number(id));
+    return url && /^https?:\/\//.test(url) ? `[[${id}]](${url})` : match;
+  });
 }

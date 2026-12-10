@@ -1,0 +1,61 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), runResearch: vi.fn(), gatewayResearchDeps: vi.fn(() => ({ marker: "deps" })) }));
+vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
+vi.mock("@/lib/research/agent", async () => ({ ...await vi.importActual<any>("@/lib/research/agent"), runResearch: mocks.runResearch }));
+vi.mock("@/lib/research/gateway-deps", () => ({ gatewayResearchDeps: mocks.gatewayResearchDeps }));
+
+import { POST } from "./route";
+
+const body = { question: "Which runtime?", search_models: ["exa/search"], models: { writer: "fr-quality" } };
+function request(payload: unknown = body, headers: Record<string, string> = {}) {
+  return new Request("https://freerouter.test/api/admin/playground/research", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(payload) });
+}
+
+describe("POST /api/admin/playground/research", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getAdminSession.mockResolvedValue({ email: "owner@example.test" });
+    mocks.runResearch.mockImplementation(async (_settings: unknown, _deps: unknown, emit: (event: any) => void) => {
+      emit({ type: "phase", phase: "plan", message: "Planning" });
+      const final = { type: "final", report: "Answer [1].", sources: [], notes: [], coverage: [], review: null, metrics: {}, stopReason: "Rounds used up" };
+      emit(final);
+      return final;
+    });
+  });
+
+  it("requires an admin session and a same-origin request", async () => {
+    mocks.getAdminSession.mockResolvedValueOnce(null);
+    expect((await POST(request())).status).toBe(401);
+    expect((await POST(request(body, { origin: "https://evil.example" }))).status).toBe(403);
+    expect(mocks.runResearch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an invalid body before starting a run", async () => {
+    const response = await POST(request({ question: "", search_models: ["exa/search"] }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { param: "question" } });
+    expect(mocks.runResearch).not.toHaveBeenCalled();
+  });
+
+  it("streams the agent's events, resolving auto roles into model chains", async () => {
+    const response = await POST(request());
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const text = await response.text();
+    expect(text).toContain("event: status");
+    expect(text).toContain("event: phase");
+    expect(text).toContain("event: final");
+    const settings = mocks.runResearch.mock.calls[0][0];
+    expect(settings.models.writer).toBe("fr-quality");
+    expect(Array.isArray(settings.models.planner)).toBe(true);
+    expect(settings.deadlineAt - Date.now()).toBeLessThanOrEqual(285_000);
+    expect(mocks.gatewayResearchDeps).toHaveBeenCalledWith(expect.objectContaining({ origin: "https://freerouter.test" }));
+  });
+
+  it("reports a run that throws as a failure event", async () => {
+    mocks.runResearch.mockRejectedValueOnce(new Error("boom"));
+    const text = await (await POST(request())).text();
+    expect(text).toContain("event: failure");
+    expect(text).toContain("boom");
+  });
+});

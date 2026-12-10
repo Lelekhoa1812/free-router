@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildSearchPlaygroundBody, buildTranslationPlaygroundBody, extractPlaygroundModels } from "@/lib/playground";
+import { buildDecisionPlaygroundBody, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildResearchPlaygroundBody, buildSearchPlaygroundBody, buildTranslationPlaygroundBody, compareSearchRuns, extractPlaygroundModels, linkCitations, parseSseFrames } from "@/lib/playground";
 
 describe("playground request builders", () => {
   it("creates OpenAI Decisions and native System One request bodies", () => {
@@ -135,5 +135,39 @@ describe("translation and search playground bodies", () => {
     expect(buildSearchPlaygroundBody("exa/search", " rust ", 3, "highlights", "")).toEqual({ model: "exa/search", query: "rust", num_results: 3, contents: "highlights" });
     expect(buildSearchPlaygroundBody("exa/search", "q", 1, "none", "docs.rs, example.com")).toMatchObject({ include_domains: ["docs.rs", "example.com"] });
     expect(() => buildSearchPlaygroundBody("exa/search", "q", 11, "none", "")).toThrow(/1 to 10/);
+  });
+
+  it("adds result reading to a search body, capped at the number of results", () => {
+    expect(buildSearchPlaygroundBody("firecrawl/search", "q", 3, "highlights", "", 5, 4_000)).toMatchObject({ read_results: 3, read_max_chars: 4_000 });
+    expect(buildSearchPlaygroundBody("exa/search", "q", 3, "highlights", "", 0)).not.toHaveProperty("read_results");
+    expect(() => buildSearchPlaygroundBody("exa/search", "q", 3, "highlights", "", 6)).toThrow(/0 to 5/);
+  });
+
+  it("builds a research body from a depth preset and refuses an empty question or no search model", () => {
+    expect(buildResearchPlaygroundBody(" Why? ", ["exa/search", "tavily/search", "firecrawl/search", "x"], "quick", { planner: "auto" })).toEqual({ question: "Why?", search_models: ["exa/search", "tavily/search", "firecrawl/search"], models: { planner: "auto" }, max_rounds: 1, queries_per_round: 2, results_per_query: 5, pages_per_round: 3, page_chars: 6_000 });
+    expect(() => buildResearchPlaygroundBody(" ", ["exa/search"], "quick", {})).toThrow(/question/);
+    expect(() => buildResearchPlaygroundBody("q", [], "quick", {})).toThrow(/search model/);
+  });
+});
+
+describe("search lab helpers", () => {
+  it("parses complete SSE frames and keeps the unfinished tail", () => {
+    const { events, rest } = parseSseFrames('event: phase\ndata: {"message":"Plan"}\n\nevent: heartbeat\ndata: {}\n\nevent: final\ndata: {"rep');
+    expect(events).toEqual([{ event: "phase", data: { message: "Plan" } }, { event: "heartbeat", data: {} }]);
+    expect(rest).toBe('event: final\ndata: {"rep');
+  });
+
+  it("counts results only one provider found and results every provider found", () => {
+    const stats = compareSearchRuns([
+      { model: "exa/search", urls: ["https://a.test/x", "https://www.b.test/y/"], durationMs: 1 },
+      { model: "tavily/search", urls: ["https://b.test/y", "https://c.test/z"], durationMs: 1 },
+      { model: "firecrawl/search", urls: [], durationMs: 1, error: "rate limited" },
+    ]);
+    expect(stats.shared).toEqual(["b.test/y"]);
+    expect(stats.perModel).toEqual([{ model: "exa/search", results: 2, unique: 1 }, { model: "tavily/search", results: 2, unique: 1 }, { model: "firecrawl/search", results: 0, unique: 0 }]);
+  });
+
+  it("links citations to known sources only", () => {
+    expect(linkCitations("A [1] and [9] and [link](https://x.test).", [{ id: 1, url: "https://a.test" }])).toBe("A [[1]](https://a.test) and [9] and [link](https://x.test).");
   });
 });
