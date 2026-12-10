@@ -184,6 +184,7 @@ type AgentState = {
   coverage: Coverage[];
   sources: Source[];
   timeline: TimelineItem[];
+  tokens?: { prompt: number; completion: number };
   review: Review | null;
   report: string;
   metrics: any;
@@ -228,6 +229,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
       setState((current) => ({ ...current, objective: data.objective, subQuestions: data.subQuestions }));
       log({ kind: "plan", text: `Plan: ${data.subQuestions.length} sub-questions; first queries: ${data.queries.join(" · ")}` }, at);
     }
+    if (event === "llm" && data.ok) setState((current) => ({ ...current, tokens: { prompt: (current.tokens?.prompt ?? 0) + (data.promptTokens ?? 0), completion: (current.tokens?.completion ?? 0) + (data.completionTokens ?? 0) } }));
     if (event === "llm") log({ kind: "model", text: `${data.role} → ${data.ok ? data.resolvedModel : data.model} · ${formatDuration(data.durationMs)}${data.ok ? `${data.promptTokens != null ? ` · ${data.promptTokens.toLocaleString()} in / ${(data.completionTokens ?? 0).toLocaleString()} out` : ""}` : ` · ${data.error}`}`, tone: data.ok ? undefined : "warn" }, at);
     if (event === "search") log({ kind: "search", text: `${data.model}: “${data.query}” → ${data.error ? data.error : `${data.results} results, ${data.newSources} new`}`, tone: data.error ? "fail" : undefined }, at);
     if (event === "sources") setState((current) => ({ ...current, sources: data.sources }));
@@ -312,7 +314,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
       <div className="run-metrics-grid">
         <div><span>Rounds</span><b>{metrics?.rounds ?? (busy ? "…" : "—")}</b></div>
         <div><span>Model calls</span><b>{metrics ? metrics.llmCalls : state.timeline.filter((item) => item.kind === "model").length || "—"}</b></div>
-        <div><span>Tokens in / out</span><b>{metrics ? `${metrics.promptTokens.toLocaleString()} / ${metrics.completionTokens.toLocaleString()}` : "—"}</b></div>
+        <div><span>Tokens in / out</span><b>{metrics ? `${metrics.promptTokens.toLocaleString()} / ${metrics.completionTokens.toLocaleString()}` : state.tokens ? `${state.tokens.prompt.toLocaleString()} / ${state.tokens.completion.toLocaleString()}` : "—"}</b></div>
         <div><span>Searches</span><b>{metrics ? `${metrics.searches}${metrics.searchFailures ? ` (${metrics.searchFailures} failed)` : ""}` : state.timeline.filter((item) => item.kind === "search").length || "—"}</b></div>
         <div><span>Search cost</span><b>{metrics ? [metrics.searchCostUsd ? `$${metrics.searchCostUsd.toFixed(3)}` : "", metrics.searchCredits ? `${metrics.searchCredits} credits` : ""].filter(Boolean).join(" + ") || "—" : "—"}</b></div>
         <div><span>Pages read</span><b>{metrics ? `${metrics.pagesRead}${metrics.readFailures ? ` (${metrics.readFailures} failed)` : ""}` : state.sources.filter((source) => source.status === "read").length || "—"}</b></div>

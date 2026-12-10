@@ -130,6 +130,20 @@ describe("runResearch", () => {
     expect(final.metrics.searchCostUsd).toBeCloseTo(0.014);
   });
 
+  it("replaces pages that could not be read with the next candidates, once per round", async () => {
+    const { chat } = scriptedChat({ planner: [plan], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });
+    const read = vi.fn(async ({ hits }: { hits: { url: string }[] }) => hits.map((hit, index) => hit.url.endsWith("/1") ? { index, error: "fetch_blocked" } : { index, content: "Tokio handled 1.2M requests a second.", title: "t", finalUrl: hit.url, truncated: false, source: "reader" as const }));
+    const d = deps(chat, { read } as any);
+    const final = await runResearch(settings({ pagesPerRound: 2, maxRounds: 1 }), d, () => undefined);
+    expect(read).toHaveBeenCalledTimes(2);
+    const first = read.mock.calls[0][0].hits.map((hit) => hit.url);
+    const second = read.mock.calls[1][0].hits.map((hit) => hit.url);
+    expect(first).toHaveLength(2);
+    expect(second).toHaveLength(2);
+    expect(second.some((url) => first.includes(url))).toBe(false);
+    expect(final.metrics).toMatchObject({ pagesRead: 2, readFailures: 2 });
+  });
+
   it("recovers from unreadable planner JSON with one retry, then falls back to the question itself", async () => {
     const { chat, calls } = scriptedChat({ planner: ["not json", "still not json"], reader: [facts], verifier: [JSON.stringify({ sufficient: true })], writer: [report], reviewer: [JSON.stringify({ verdict: "pass" })] });
     const d = deps(chat);

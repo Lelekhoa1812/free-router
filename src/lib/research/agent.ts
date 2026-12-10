@@ -303,25 +303,33 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
     emit({ type: "sources", sources: sourceList() });
 
     // Read the best new pages: the top result of each query first, then the second, and so on, with at most two pages per site.
-    const toRead: Source[] = [];
+    // A page that cannot be read (a blocked site, a timeout) is replaced once by the next candidate, so a round still reads its share.
+    const ranked: Source[] = [];
+    for (let rank = 0; roundSources.some((list) => list.length > rank); rank++) for (const list of roundSources) if (list[rank]) ranked.push(list[rank]);
     const perSite = new Map<string, number>();
-    for (let rank = 0; toRead.length < settings.pagesPerRound && roundSources.some((list) => list.length > rank); rank++) {
-      for (const list of roundSources) {
-        const candidate = list[rank];
-        if (!candidate || toRead.length >= settings.pagesPerRound) continue;
+    const take = (count: number) => {
+      const picked: Source[] = [];
+      while (picked.length < count && ranked.length) {
+        const candidate = ranked.shift()!;
         const site = hostOf(candidate.url);
         if ((perSite.get(site) ?? 0) >= MAX_PAGES_PER_SITE) continue;
         perSite.set(site, (perSite.get(site) ?? 0) + 1);
-        toRead.push(candidate);
+        picked.push(candidate);
       }
-    }
-    if (toRead.length && remaining() > WRITE_RESERVE_MS + 15_000) {
-      emit({ type: "phase", phase: "read", round, message: `Round ${round}: reading ${toRead.length} page${toRead.length === 1 ? "" : "s"}` });
+      return picked;
+    };
+    let toRead = take(settings.pagesPerRound);
+    const pages: { source: Source; content: string }[] = [];
+    let readAttempted = false;
+    for (let attempt = 0; attempt < 2 && toRead.length && !aborted() && remaining() > WRITE_RESERVE_MS + 15_000; attempt++) {
+      emit({ type: "phase", phase: "read", round, message: attempt === 0 ? `Round ${round}: reading ${toRead.length} page${toRead.length === 1 ? "" : "s"}` : `Round ${round}: reading ${toRead.length} more page${toRead.length === 1 ? "" : "s"} in place of those that failed` });
       // Read twice the budget, then drop link targets and images before keeping pageChars of prose.
-      const reads = await deps.read({ hits: toRead.map((source) => ({ title: source.title, url: source.url, publishedDate: source.publishedDate })), maxChars: Math.min(50_000, settings.pageChars * 2), signal });
-      const pages: { source: Source; content: string }[] = [];
+      const batch = toRead;
+      readAttempted = true;
+      const reads = await deps.read({ hits: batch.map((source) => ({ title: source.title, url: source.url, publishedDate: source.publishedDate })), maxChars: Math.min(50_000, settings.pageChars * 2), signal });
+      let failed = 0;
       for (const read of reads) {
-        const source = toRead[read.index];
+        const source = batch[read.index];
         if (!source) continue;
         const content = read.content ? compactPage(read.content).slice(0, settings.pageChars) : "";
         if (content) {
@@ -332,12 +340,16 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
           pages.push({ source, content });
           emit({ type: "read", round, sourceId: source.id, ok: true, chars: content.length, truncated: Boolean(read.truncated) || compactPage(read.content!).length > settings.pageChars, source: read.source });
         } else {
+          failed += 1;
           source.status = "read_failed";
           source.readError = read.error || "empty_page";
           metrics.readFailures += 1;
           emit({ type: "read", round, sourceId: source.id, ok: false, chars: 0, truncated: false, error: read.error || "empty_page" });
         }
       }
+      toRead = failed ? take(failed) : [];
+    }
+    if (readAttempted) {
       emit({ type: "sources", sources: sourceList() });
 
       // Take notes from each page that was read.
