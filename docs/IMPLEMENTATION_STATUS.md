@@ -78,7 +78,11 @@ Last reviewed: 9 December 2026.
 - A second run started while one was in progress got 409 `research_in_progress`, as designed.
 - Each search provider read its pages: Exa 2 of 2, Tavily 1 of 2, Firecrawl 1 of 2. The other page on each failed with `target_http_error` from the target site.
 - Direct live run (PostgreSQL 18 vs MySQL 9): 12 pages read, 71 notes kept, 0 dropped by the quote check, 53 model calls, 185 s.
-- Not verified: the last two evaluation questions (Australian EVs, a fictional city) hit the Redis outage and returned 503.
+- The two questions the outage blocked were rerun through the direct-provider harness, which needs no Redis:
+  - Australian EVs: 163 s, 3 rounds, 9 pages read and 6 failed. The quote check dropped 5 facts and kept 21 notes. No citations to unknown sources. Of 29 cited sources, only 5 had notes; the rest rested on search snippets. The reviewer asked for a revision.
+  - Fictional city "Zarnovia": 148 s, 2 rounds. The report says no such fictional city exists, that the name is the Latin name of Žarnovica in Slovakia, and gives that town's population. The reviewer passed it. The quote check dropped 2 facts.
+- Open: when reads fail, the writer cites many snippet-only sources. The lab shows this as "Citations backed by read pages".
+- The lab now shows the verified quote behind each citation, as Jina DeepSearch does: each source lists its quotes, and hovering a citation shows the first one.
 
 ## Immediate release blockers
 
