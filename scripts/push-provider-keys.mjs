@@ -187,14 +187,36 @@ async function enterSlot(cdp, label, slot, secret, fields = {}) {
   const typed = await cdp.evaluate(`document.querySelector('[role=dialog] input[name="secret"]').value.length`);
   if (typed !== secret.length) return `typed ${typed} of ${secret.length} characters`;
   for (const [name, value] of Object.entries(fields)) {
-    await cdp.evaluate(`document.querySelector('[role=dialog] input[name="field_${name}"]').focus()`);
+    // A replaced slot opens with its stored value prefilled: select it so the typed value overwrites it.
+    await cdp.evaluate(`(() => { const el = document.querySelector('[role=dialog] input[name="field_${name}"]'); el.focus(); el.select(); })()`);
     await cdp.send('Input.insertText', { text: value });
     const fieldTyped = await cdp.evaluate(`document.querySelector('[role=dialog] input[name="field_${name}"]').value.length`);
     if (fieldTyped !== value.length) return `typed ${fieldTyped} of ${value.length} characters into ${name}`;
   }
+  await cdp.evaluate(`if (!window.__fetchWrapped) { window.__fetchWrapped = true; const original = window.fetch.bind(window); window.fetch = async (...args) => { const isSave = String(args[0]).includes('/api/admin/providers') && args[1]?.method === 'POST'; if (!isSave) return original(...args); const started = Date.now(); window.__lastSave = 'pending'; try { const r = await original(...args); const body = await r.clone().text(); window.__lastSave = 'status ' + r.status + ' after ' + (Date.now() - started) + 'ms: ' + body.replace(/\\s+/g, ' ').slice(0, 200); return r; } catch (e) { window.__lastSave = 'threw ' + e.name + ' after ' + (Date.now() - started) + 'ms'; throw e; } }; }`);
   await cdp.evaluate(clickByText('Verify and save', "document.querySelector('[role=dialog]')"));
-  const closed = await waitFor(cdp, `!document.querySelector('[role=dialog]') || !!document.querySelector('[role=dialog] .error-text')`, 30000);
-  if (!closed) return 'save did not finish';
+  // A click can be swallowed while the last typed field still has focus: if the button never switched to its
+  // "Checking and saving" state, press Enter in the form (the standard submit) and click again.
+  await sleep(1500);
+  const submitting = await cdp.evaluate(`/Checking and saving/.test(document.querySelector('[role=dialog]')?.innerText || '') || !document.querySelector('[role=dialog]')`);
+  if (!submitting) {
+    await cdp.evaluate(`document.querySelector('[role=dialog] form')?.requestSubmit()`);
+  }
+  const closed = await waitFor(cdp, `!document.querySelector('[role=dialog]') || !!document.querySelector('[role=dialog] .error-text')`, 60000);
+  if (!closed) {
+    // Report what the dialog says (innerText excludes typed input values), then close it so the next slot starts clean.
+    if (process.env.PUSH_DEBUG_SHOT) {
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      (await import('node:fs')).writeFileSync(process.env.PUSH_DEBUG_SHOT, Buffer.from(shot.data, 'base64'));
+    }
+    const text = await cdp.evaluate(`(document.querySelector('[role=dialog]')?.innerText || '').replace(/\\s+/g, ' ').slice(-260)`);
+    await cdp.evaluate(`(document.querySelector('[role=dialog] button[aria-label="Close"]') || [...document.querySelectorAll('[role=dialog] button')].find((x) => /cancel|close/i.test(x.innerText)))?.click()`);
+    await waitFor(cdp, `!document.querySelector('[role=dialog]')`, 5000);
+    const invalid = await cdp.evaluate(`[...document.querySelectorAll('[role=dialog] input')].filter((x) => !x.validity.valid).map((x) => x.name + ':' + (x.validationMessage || '')).join(', ')`);
+    const net = await cdp.evaluate(`window.__lastSave || 'no request sent'`);
+    const nowConfigured = await cdp.evaluate(`!!document.querySelector(${JSON.stringify(`button[aria-label="Replace ${label} slot ${slot}"]`)})`);
+    return `save did not finish (request: ${net}; invalid fields: ${invalid || 'none'}; slot now ${nowConfigured ? 'configured' : 'empty'})`;
+  }
   const error = await cdp.evaluate(`document.querySelector('[role=dialog] .error-text')?.innerText || null`);
   if (error) {
     await cdp.evaluate(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`);
@@ -224,13 +246,13 @@ async function main() {
     await cdp.evaluate(clickByText('Providers'));
     await waitFor(cdp, `document.querySelectorAll('.provider-key-row').length > 0`);
 
-    const fieldsBySlot = fieldsFromEnv(FIELD_ENV[provider.id], provider.count);
-    const requiredFields = Object.keys(FIELD_ENV[provider.id] ?? {});
+    const fieldsBySlot = fieldsFromEnv(FIELD_ENV[providerId], provider.count);
+    const requiredFields = Object.keys(FIELD_ENV[providerId] ?? {});
     for (const [slot, secret] of keys) {
       const fields = fieldsBySlot.get(slot) ?? {};
       const missing = requiredFields.filter((name) => !fields[name]);
       if (missing.length) {
-        console.log(`slot ${String(slot).padStart(2, '0')}: skipped (set ${missing.map((name) => `${FIELD_ENV[provider.id][name]}${slot}`).join(', ')} in .env)`);
+        console.log(`slot ${String(slot).padStart(2, '0')}: skipped (set ${missing.map((name) => `${FIELD_ENV[providerId][name]}${slot}`).join(', ')} in .env)`);
         continue;
       }
       const problem = await enterSlot(cdp, provider.label, slot, secret, fields);
