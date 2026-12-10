@@ -24,13 +24,13 @@ describe("readSearchResults", () => {
       inFlight += 1; peak = Math.max(peak, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 5));
       inFlight -= 1;
-      return page(url, `# ${url}\n\nbody`);
+      return page(url, `# ${url}\n\n${"body ".repeat(50)}`);
     });
     const outcomes = await readSearchResults({ requestId: "fr_x", clientId: "c", results, count: 4, maxChars: 1_000, deadlineAt: Date.now() + 60_000, read: read as any });
     expect(outcomes.map((outcome) => outcome.index)).toEqual([0, 1, 2, 3]);
     expect(peak).toBeLessThanOrEqual(3);
     expect(read.mock.calls.map(([call]) => call.requestId)).toEqual(["fr_x_read0", "fr_x_read1", "fr_x_read2", "fr_x_read3"]);
-    expect(outcomes[0]).toEqual({ index: 0, page: { final_url: "https://a.test/1", title: "Title https://a.test/1", content: "# https://a.test/1\n\nbody", truncated: false, source: "reader" } });
+    expect(outcomes[0]).toEqual({ index: 0, page: { final_url: "https://a.test/1", title: "Title https://a.test/1", content: `# https://a.test/1\n\n${"body ".repeat(50)}`, truncated: false, source: "reader" } });
   });
 
   it("turns one failed read into an error entry without failing the others, and clips long pages", async () => {
@@ -49,6 +49,16 @@ describe("readSearchResults", () => {
     const [outcome] = await readSearchResults({ requestId: "r", clientId: "c", results: withText, count: 1, maxChars: 1_000, deadlineAt: Date.now() + 60_000, read: read as any });
     expect(outcome).toMatchObject({ index: 0, page: { content: "provider text", source: "provider", title: "A" } });
     expect((outcome as any).page.warning).toContain("fetch_blocked");
+  });
+
+  it("uses the provider's longer page text when Reader returns a near-empty page, and warns when there is none", async () => {
+    const read = vi.fn(async ({ url }: { url: string }) => page(url, "Accept cookies"));
+    const withText = [{ ...results[0], title: "A", text: "Full article text. ".repeat(20) }, results[1]];
+    const [fallback, short] = await readSearchResults({ requestId: "r", clientId: "c", results: withText, count: 2, maxChars: 1_000, deadlineAt: Date.now() + 60_000, read: read as any });
+    expect(fallback).toMatchObject({ index: 0, page: { source: "provider", warning: "Reader returned only 14 characters; the search provider's page text is used instead." } });
+    expect((fallback as any).page.content).toContain("Full article text.");
+    expect(short).toMatchObject({ index: 1, page: { source: "reader", content: "Accept cookies" } });
+    expect((short as any).page.warning).toContain("may need JavaScript");
   });
 
   it("refuses to read a result URL that points at a private or local address", async () => {

@@ -8,6 +8,9 @@ import type { SearchResultItem } from "@/lib/providers/search-shared";
  * minute per gateway IP with up to four in flight, so reads run three at a time and each one is an
  * ordinary extract request with its own admission lease, quota reservation and request record.
  */
+/** A read with less text than this is treated as near-empty. */
+export const THIN_PAGE_CHARS = 200;
+
 export const SEARCH_READ_CONCURRENCY = 3;
 /** Time kept back after the reads so the route can still answer inside its maxDuration. */
 const READ_SETTLE_MS = 3_000;
@@ -96,6 +99,18 @@ export async function readSearchResults(input: {
         }
         continue;
       }
+      // A near-empty read is usually a cookie wall, a sign-in page or a JavaScript shell: prefer the provider's own
+      // page text when it is longer, and otherwise say plainly that the page gave little text.
+      const readChars = result.page.content.trim().length;
+      if (readChars < THIN_PAGE_CHARS) {
+        const providerText = target.text?.trim() ?? "";
+        if (providerText.length > readChars) {
+          const clipped = clipMarkdown(providerText, input.maxChars);
+          outcomes.push({ index: target.index, page: { final_url: result.page.finalUrl, title: result.page.title || target.title || "", content: clipped.content, truncated: clipped.truncated, warning: `Reader returned only ${readChars} characters; the search provider's page text is used instead.`, source: "provider" } });
+          continue;
+        }
+      }
+      const thinWarning = readChars < THIN_PAGE_CHARS ? `Reader returned only ${readChars} characters; the page may need JavaScript or block automated readers.` : undefined;
       const clipped = clipMarkdown(result.page.content, input.maxChars);
       outcomes.push({
         index: target.index,
@@ -105,7 +120,7 @@ export async function readSearchResults(input: {
           content: clipped.content,
           truncated: clipped.truncated || result.page.truncated,
           ...(result.page.publishedTime ? { published_time: result.page.publishedTime } : {}),
-          ...(result.page.warning ? { warning: result.page.warning } : {}),
+          ...(result.page.warning || thinWarning ? { warning: [result.page.warning, thinWarning].filter(Boolean).join(" ") } : {}),
           source: "reader",
         },
       });
