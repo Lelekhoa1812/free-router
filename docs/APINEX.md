@@ -12,6 +12,16 @@ APInex is an OpenAI-compatible gateway at `https://api.apinex.bond/v1`, authenti
   - HTTP 429 "Max 15 requests per minute for this account" when several calls were sent close together.
 - The same `free/glm-5.3-flash` call on each of the six keys returned the same 402, so the keys are six separate accounts that each need the top-up.
 
+## Re-test on 11 December 2026
+
+The same checks on slots 1–6 gave the same result. Slots 7–9 are empty.
+
+- `GET /v1/models` returned 200 with 49 models (23 `free/`) on all six keys. The list carries only `id`, `object`, `created` and `owned_by`, so it says nothing about tools, schema or vision.
+- `free/glm-5.3-flash` returned 402 (top-up) on all six keys.
+- Every `free/` model was then called once on slot 1, 4.5 s apart: 12 returned 402 "Top up at least $7…", 10 returned 402 "available only with a subscription", and `free/drex-v2.0` returned 400 (decision model, not callable on chat).
+
+Because no call succeeds, text, tools, schema and vision cannot be tested, which is why every row showed `unknown`. On 11 December 2026 the owner chose to hide APInex from the dashboard rather than keep showing untestable rows; see Dashboard visibility in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
 ## Decision
 
 The catalog lists the 22 chat-capable `free/` models with status `unavailable` and the 402 evidence as the reason. Nothing is routed until a live call succeeds. Only `free/` IDs are listed, so a row cannot bill the account.
