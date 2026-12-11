@@ -71,6 +71,27 @@ describe("readSearchResults", () => {
     expect(outcomes[3]).toEqual({ index: 3, error: { code: "rate_limit_exceeded", message: "Provider quota is temporarily exhausted." } });
   });
 
+  it("treats a bot-check page as unread, using the provider's text when it has some", async () => {
+    const read = vi.fn(async ({ url }: { url: string }) => ({ ...page(url, `## Humans only ${url}\n\n${"Security systems keep our site safe. ".repeat(12)}`), page: { ...page(url, "").page, title: "Just a moment...", content: `## Humans only ${url}\n\n${"Security systems keep our site safe. ".repeat(12)}` } }));
+    const withText = [{ ...results[0], title: "Vercel reviews", text: "Employees say the work is fast-paced. ".repeat(20) }, results[1]];
+    const [swapped, kept] = await readSearchResults({ requestId: "r", clientId: "c", results: withText, count: 2, maxChars: 1_000, deadlineAt: Date.now() + 60_000, read: read as any });
+    expect(swapped).toMatchObject({ index: 0, page: { source: "provider", title: "Vercel reviews" } });
+    expect((swapped as any).page.warning).toContain("bot-check page (\"Just a moment...\")");
+    expect(kept).toMatchObject({ index: 1, page: { source: "reader" } });
+    expect((kept as any).page.warning).toContain("not the page itself");
+  });
+
+  it("swaps identical short reads of different pages for the provider's text", async () => {
+    const wall = `## Sign in to continue\n\n${"Create an account to see this content. ".repeat(10)}`;
+    const read = vi.fn(async ({ url }: { url: string }) => page(url, url.includes("d.test") ? `# Real page\n\n${"content ".repeat(60)}` : wall));
+    const withText = results.map((result, index) => ({ ...result, title: `T${index}`, text: index === 1 ? undefined : `Provider copy ${index}. `.repeat(40) }));
+    const outcomes = await readSearchResults({ requestId: "r", clientId: "c", results: withText, count: 4, maxChars: 2_000, deadlineAt: Date.now() + 60_000, read: read as any });
+    expect(outcomes.map((outcome) => (outcome as any).page.source)).toEqual(["provider", "reader", "provider", "reader"]);
+    expect((outcomes[0] as any).page.warning).toContain("same text for 3 different pages");
+    expect((outcomes[1] as any).page.warning).toContain("usually a block or sign-in page.");
+    expect((outcomes[3] as any).page.warning).toBeUndefined();
+  });
+
   it("refuses to read a result URL that points at a private or local address", async () => {
     const read = vi.fn();
     const [outcome] = await readSearchResults({ requestId: "r", clientId: "c", results: [{ ...results[0], url: "http://169.254.169.254/latest/meta-data" }], count: 1, maxChars: 1_000, deadlineAt: Date.now() + 60_000, read: read as any });

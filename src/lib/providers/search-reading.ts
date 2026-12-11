@@ -10,6 +10,10 @@ import type { SearchResultItem } from "@/lib/providers/search-shared";
  */
 /** A read with less text than this is treated as near-empty. */
 export const THIN_PAGE_CHARS = 200;
+/** Titles of bot-check and access-denied pages (Cloudflare, Akamai, PerimeterX and similar), which Reader returns as if they were the page. */
+const CHALLENGE_TITLE = /^\s*(just a moment|attention required|access denied|access to this page has been denied|are you a (robot|human)|verify you are (a )?human|security check|checking your browser|pardon our interruption|request blocked|captcha)\b/i;
+/** Different pages that read as the same text shorter than this are one block or sign-in page, not content. */
+const DUPLICATE_PAGE_CHARS = 2_000;
 
 export const SEARCH_READ_CONCURRENCY = 3;
 /** Time kept back after the reads so the route can still answer inside its maxDuration. */
@@ -48,6 +52,41 @@ async function failureOf(response: Response): Promise<ReadFailure> {
     code: typeof body?.error?.code === "string" ? body.error.code : `http_${response.status}`,
     message: typeof body?.error?.message === "string" ? body.error.message : `The page could not be read (HTTP ${response.status}).`,
   };
+}
+
+type ReadTarget = { index: number; url: string; title?: string | null; text?: string };
+
+/** The provider's page text in place of a poor read, or undefined when the provider has no longer text. */
+function providerFallback(target: ReadTarget, finalUrl: string, title: string, readChars: number, maxChars: number, warning: string): ReadPage | undefined {
+  const providerText = target.text?.trim() ?? "";
+  if (providerText.length <= readChars) return undefined;
+  const clipped = clipMarkdown(providerText, maxChars);
+  return { final_url: finalUrl, title: target.title || title || "", content: clipped.content, truncated: clipped.truncated, warning, source: "provider" };
+}
+
+/**
+ * Different pages that Reader returns as the same short text were all served one block, sign-in or consent page.
+ * Each such read is swapped for the provider's text when that is longer, and otherwise carries a warning.
+ */
+function replaceDuplicateReads(outcomes: ReadOutcome[], targets: ReadTarget[], maxChars: number) {
+  const groups = new Map<string, number[]>();
+  outcomes.forEach((outcome, position) => {
+    if (!("page" in outcome) || outcome.page.source !== "reader") return;
+    const text = outcome.page.content.trim();
+    if (text.length >= DUPLICATE_PAGE_CHARS) return;
+    groups.set(text, [...(groups.get(text) ?? []), position]);
+  });
+  for (const positions of groups.values()) {
+    const urls = new Set(positions.map((position) => (outcomes[position] as { page: ReadPage }).page.final_url));
+    if (urls.size < 2) continue;
+    const note = `Reader returned the same ${positions.length > 2 ? `text for ${positions.length} different pages` : "text for two different pages"}, which is usually a block or sign-in page`;
+    for (const position of positions) {
+      const outcome = outcomes[position] as { index: number; page: ReadPage };
+      const target = targets.find((candidate) => candidate.index === outcome.index)!;
+      const swapped = providerFallback(target, outcome.page.final_url, outcome.page.title, outcome.page.content.trim().length, maxChars, `${note}; the search provider's page text is used instead.`);
+      outcomes[position] = swapped ? { index: outcome.index, page: swapped } : { index: outcome.index, page: { ...outcome.page, warning: [outcome.page.warning, `${note}.`].filter(Boolean).join(" ") } };
+    }
+  }
 }
 
 function isRateLimit(status: number, code: string): boolean {
@@ -107,18 +146,17 @@ export async function readSearchResults(input: {
         }
         continue;
       }
-      // A near-empty read is usually a cookie wall, a sign-in page or a JavaScript shell: prefer the provider's own
-      // page text when it is longer, and otherwise say plainly that the page gave little text.
+      // A near-empty read is usually a cookie wall, a sign-in page or a JavaScript shell, and a bot-check page has a
+      // telltale title: prefer the provider's own page text when it is longer, and otherwise say plainly what came back.
       const readChars = result.page.content.trim().length;
-      if (readChars < THIN_PAGE_CHARS) {
-        const providerText = target.text?.trim() ?? "";
-        if (providerText.length > readChars) {
-          const clipped = clipMarkdown(providerText, input.maxChars);
-          outcomes.push({ index: target.index, page: { final_url: result.page.finalUrl, title: result.page.title || target.title || "", content: clipped.content, truncated: clipped.truncated, warning: `Reader returned only ${readChars} characters; the search provider's page text is used instead.`, source: "provider" } });
-          continue;
-        }
+      const challenge = CHALLENGE_TITLE.test(result.page.title ?? "");
+      if (readChars < THIN_PAGE_CHARS || challenge) {
+        const why = challenge ? `Reader got a bot-check page ("${result.page.title.trim().slice(0, 60)}")` : `Reader returned only ${readChars} characters`;
+        const swapped = providerFallback(target, result.page.finalUrl, result.page.title, readChars, input.maxChars, `${why}; the search provider's page text is used instead.`);
+        if (swapped) { outcomes.push({ index: target.index, page: swapped }); continue; }
       }
-      const thinWarning = readChars < THIN_PAGE_CHARS ? `Reader returned only ${readChars} characters; the page may need JavaScript or block automated readers.` : undefined;
+      const thinWarning = challenge ? `Reader got a bot-check page ("${result.page.title.trim().slice(0, 60)}"), not the page itself.`
+        : readChars < THIN_PAGE_CHARS ? `Reader returned only ${readChars} characters; the page may need JavaScript or block automated readers.` : undefined;
       const clipped = clipMarkdown(result.page.content, input.maxChars);
       outcomes.push({
         index: target.index,
@@ -135,5 +173,6 @@ export async function readSearchResults(input: {
     }
   };
   await Promise.all(Array.from({ length: Math.min(input.concurrency ?? SEARCH_READ_CONCURRENCY, targets.length) }, worker));
+  replaceDuplicateReads(outcomes, targets, input.maxChars);
   return outcomes.sort((a, b) => a.index - b.index);
 }
