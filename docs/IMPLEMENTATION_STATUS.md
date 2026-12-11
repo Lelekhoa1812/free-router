@@ -107,6 +107,7 @@ Settings → Hidden from the dashboard shows the current list, where each half c
 
 - `POST /v1/humanizer` added: chat with the humanizer system prompt (adapted from blader/humanizer v4.0.0, MIT), `respond` and `rewrite` modes, optional voice sample, and `fr-humanizer` over the eligible models. Unit and route tests pass; live evidence is recorded below once measured in production.
 - `/v1/decisions` re-checked: OpenRouter's Decisions API serves only `perplexity/pplx-decider-v1.3:free` and its flash variant (10 other slugs return "does not exist"), and OpenRouter's model list has no other free decider. Decisions now also run on ready chat models that passed the strict schema probe, through `fr-decider` or a named model.
+- Production check (12 December, commit adf8fd7): the humanizer model list (fr-humanizer and 13 models), 17 decision models including fr-decider, and every documented 400 refusal behave as specified. No model answer could be checked: Upstash again refused commands with `ERR max requests limit exceeded` (500,006 of 500,000) on the database created on 11 December, so every chat, humanizer and decision call failed before reaching a provider.
 - Fixed in passing: the decision Playground fetched its model list from a path that did not exist, so it only ever offered Jev; the Endpoint page's decision examples used `options`/`label`, which the route rejects, instead of `choices`/`description`.
 
 ## Immediate release blockers
