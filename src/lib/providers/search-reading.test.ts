@@ -61,6 +61,16 @@ describe("readSearchResults", () => {
     expect((short as any).page.warning).toContain("may need JavaScript");
   });
 
+  it("stops calling Reader after it is rate limited and uses the provider's text for the remaining pages", async () => {
+    const read = vi.fn(async () => ({ ok: false as const, response: Response.json({ error: { code: "rate_limit_exceeded", message: "Provider quota is temporarily exhausted." } }, { status: 429 }) }));
+    const withText = results.map((result, index) => ({ ...result, title: `T${index}`, text: index === 3 ? undefined : `provider text ${index}` }));
+    const outcomes = await readSearchResults({ requestId: "r", clientId: "c", results: withText, count: 4, maxChars: 1_000, deadlineAt: Date.now() + 60_000, concurrency: 1, read: read as any });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(outcomes.slice(0, 3).map((outcome) => (outcome as any).page.source)).toEqual(["provider", "provider", "provider"]);
+    expect((outcomes[2] as any).page.warning).toContain("rate_limit_exceeded");
+    expect(outcomes[3]).toEqual({ index: 3, error: { code: "rate_limit_exceeded", message: "Provider quota is temporarily exhausted." } });
+  });
+
   it("refuses to read a result URL that points at a private or local address", async () => {
     const read = vi.fn();
     const [outcome] = await readSearchResults({ requestId: "r", clientId: "c", results: [{ ...results[0], url: "http://169.254.169.254/latest/meta-data" }], count: 1, maxChars: 1_000, deadlineAt: Date.now() + 60_000, read: read as any });

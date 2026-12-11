@@ -50,6 +50,10 @@ async function failureOf(response: Response): Promise<ReadFailure> {
   };
 }
 
+function isRateLimit(status: number, code: string): boolean {
+  return status === 429 || code === "rate_limit_exceeded" || code === "upstream_rate_limited";
+}
+
 /**
  * Reads the first `count` results in rank order. One page failing never fails the search: it gets an
  * error entry instead. Reads that cannot start before the deadline are reported as skipped.
@@ -69,6 +73,9 @@ export async function readSearchResults(input: {
   const targets = input.results.slice(0, Math.max(0, input.count)).map((result, index) => ({ index, url: result.url, title: result.title, text: result.text }));
   const outcomes: ReadOutcome[] = [];
   let next = 0;
+  // Once Reader refuses a read for rate limiting, the rest of this request would be refused too: each further
+  // attempt only spends coordination-store commands, so the remaining pages go straight to the fallback.
+  let rateLimited: ReadFailure | undefined;
   const worker = async () => {
     while (next < targets.length) {
       const target = targets[next++];
@@ -87,9 +94,10 @@ export async function readSearchResults(input: {
         outcomes.push({ index: target.index, error: { code: "read_skipped", message: "There was no time left to read this page." } });
         continue;
       }
-      const result = await read({ requestId: `${input.requestId}_read${target.index}`, clientId: input.clientId, url: checked.url!, signal: input.signal, deadlineAt });
-      if (!result.ok) {
-        const failure = await failureOf(result.response);
+      const result = rateLimited ? undefined : await read({ requestId: `${input.requestId}_read${target.index}`, clientId: input.clientId, url: checked.url!, signal: input.signal, deadlineAt });
+      if (!result || !result.ok) {
+        const failure = result ? await failureOf(result.response) : rateLimited!;
+        if (result && isRateLimit(result.response.status, failure.code)) rateLimited = failure;
         // The search provider's own page text (contents: "text") is the next-best copy when Reader cannot read the page.
         if (target.text && target.text.trim().length > 0) {
           const clipped = clipMarkdown(target.text, input.maxChars);

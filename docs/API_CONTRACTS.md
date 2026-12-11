@@ -267,6 +267,8 @@ Pages are read through the keyless Jina Reader route that serves `/v1/extract`, 
 
 A read with fewer than 200 characters (usually a cookie wall, a sign-in page or a JavaScript-only shell) is replaced by the search provider's own page text when that is longer, with `source: "provider"` and a `warning` saying so. Otherwise the short page is returned with a `warning` that it may need JavaScript or block automated readers.
 
+Once Reader refuses a read for rate limiting (`rate_limit_exceeded` or `upstream_rate_limited`), the remaining pages of that search are not sent to Reader: each gets the provider's page text with a `warning` naming that code, or a `page_error` with the same code when the provider returned no text.
+
 Reader answers `403` with `name: "AbuseAlleviationError"` when it is blocking anonymous reads of one site for a while (seen live for github.com on 11 December 2026); the gateway reports that as `422 fetch_blocked`, not as a Reader outage. Live evidence (11 December 2026): one search on slot 1 of each provider followed by Reader reads of the top two results returned 3,560 to 7,995 characters per page for Exa, Tavily and Firecrawl; the one failure was that github.com block.
 
 Discovery is `GET /v1/models?type=search`. The Exa model became `ready` after the 10 December 2026 live probes with six Exa slots; each search model is hidden from discovery, and the route returns `404 model_not_found` to an authenticated caller, whenever no slot of its provider can serve it (none saved, or all paused, invalid or benched for spent credit). Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
