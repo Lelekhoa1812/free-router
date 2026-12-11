@@ -96,12 +96,12 @@ Last reviewed: 9 December 2026.
 
 ### Dashboard visibility (11 December 2026)
 
-The owner chose to hide providers and models that cannot serve a free call, instead of listing them as `unavailable` or `unknown`. Hiding is display only: routing, aliases, `/v1/models` and stored keys are unchanged. The setting is stored in the `settings` collection (`_id: dashboard-visibility`), edited from Settings → Hidden from the dashboard, and falls back to these defaults until it is first saved:
+The owner chose to hide providers and models that cannot serve a free call, instead of listing them as `unavailable` or `unknown`. Hiding is display only: routing, aliases, `/v1/models` and stored keys are unchanged. The list is set by two environment variables, `DASHBOARD_HIDDEN_PROVIDERS` and `DASHBOARD_HIDDEN_MODELS` (comma-separated IDs, or `none`); changing one needs a redeploy. (It first shipped as a database setting in 497c110; the owner asked for environment variables only on 11 December 2026.) Each unset variable falls back to these defaults:
 
 - Providers: APInex (402 on every free model, 8 and 11 December), Hyperbolic, Inference.net, Azure OpenAI, Novita (billed from a balance or a one-time credit), ZenMux ($5 prepaid top-up) and OrcaRouter (429 `free_rate_limited` until a GitHub account is linked).
 - Models: Groq Llama 3.3 70B Versatile and Llama 3.1 8B Instant (shut down for free users), OpenRouter Liquid LFM 2.5 2.6B and Nemotron 3.5 Content Safety (404), Gemini 3 Flash Preview (upstream unavailable).
 
-Any entry can be shown again from the same card; Reset to defaults restores this list.
+Settings → Hidden from the dashboard shows the current list, where each half comes from, and any ID the variables name that matches nothing. Setting a variable to `none` shows everything in that half; removing it restores the defaults.
 
 ## Immediate release blockers
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_DASHBOARD_VISIBILITY, isModelHidden, parseVisibility, resolveVisibility, visibleModels, visibleProviders } from "@/lib/dashboard-visibility";
+import { DEFAULT_DASHBOARD_VISIBILITY, isModelHidden, visibilityFromEnv, visibleModels, visibleProviders } from "@/lib/dashboard-visibility";
 import { MODEL_BY_ID, MODEL_CATALOG } from "@/lib/models/catalog";
 import { env } from "@/lib/env";
 
@@ -17,17 +17,14 @@ describe("dashboard visibility", () => {
     expect(visibleProviders([{ id: "apinex" }, { id: "groq" }], DEFAULT_DASHBOARD_VISIBILITY)).toEqual([{ id: "groq" }]);
   });
 
-  it("refuses unknown IDs and malformed bodies, and removes duplicates", () => {
-    expect(parseVisibility(null).error).toBeDefined();
-    expect(parseVisibility({ providers: "apinex", models: [] }).error).toMatch(/arrays/);
-    expect(parseVisibility({ providers: ["nope"], models: [] }).error).toBe("Unknown provider: nope.");
-    expect(parseVisibility({ providers: [], models: ["groq/nope"] }).error).toBe("Unknown model: groq/nope.");
-    expect(parseVisibility({ providers: ["apinex", "apinex"], models: [] }).visibility).toEqual({ providers: ["apinex"], models: [] });
+  it("uses the defaults for each unset variable on its own", () => {
+    expect(visibilityFromEnv({})).toEqual({ ...DEFAULT_DASHBOARD_VISIBILITY, source: { providers: "default", models: "default" }, unknown: [] });
+    expect(visibilityFromEnv({ DASHBOARD_HIDDEN_MODELS: "none" })).toMatchObject({ providers: DEFAULT_DASHBOARD_VISIBILITY.providers, models: [], source: { providers: "default", models: "env" } });
   });
 
-  it("uses a saved setting, dropping entries that no longer exist, and falls back to the defaults", () => {
-    expect(resolveVisibility({ providers: ["groq", "gone"], models: [] })).toEqual({ providers: ["groq"], models: [], source: "saved" });
-    expect(resolveVisibility({ providers: [], models: [] })).toEqual({ providers: [], models: [], source: "saved" });
-    expect(resolveVisibility(null)).toEqual({ ...DEFAULT_DASHBOARD_VISIBILITY, source: "default" });
+  it("parses comma or space separated lists, treats empty and none as nothing hidden, and reports unknown IDs", () => {
+    expect(visibilityFromEnv({ DASHBOARD_HIDDEN_PROVIDERS: " apinex, azure apinex ", DASHBOARD_HIDDEN_MODELS: "" })).toEqual({ providers: ["apinex", "azure"], models: [], source: { providers: "env", models: "env" }, unknown: [] });
+    expect(visibilityFromEnv({ DASHBOARD_HIDDEN_PROVIDERS: "NONE", DASHBOARD_HIDDEN_MODELS: "groq/llama-3.1-8b-instant,groq/nope" })).toEqual({ providers: [], models: ["groq/llama-3.1-8b-instant"], source: { providers: "env", models: "env" }, unknown: ["groq/nope"] });
+    expect(visibilityFromEnv({ DASHBOARD_HIDDEN_PROVIDERS: "typo" }).unknown).toEqual(["typo"]);
   });
 });

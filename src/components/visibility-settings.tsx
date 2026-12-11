@@ -1,49 +1,25 @@
 "use client";
 
-import { EyeOff, RotateCcw } from "lucide-react";
-import { useState } from "react";
-import { isModelHidden, type DashboardVisibility } from "@/lib/dashboard-visibility-filter";
+import { EyeOff } from "lucide-react";
+import type { DashboardVisibility } from "@/lib/dashboard-visibility-filter";
 
-type Model = { id: string; provider: string; label: string; status: string };
+type Model = { id: string; provider: string; label: string };
 type Provider = { id: string; label: string };
+export type VisibilityInfo = DashboardVisibility & {
+  source?: { providers: "env" | "default"; models: "env" | "default" };
+  unknown?: string[];
+  variables?: { providers: string; models: string };
+};
 
 /**
- * Settings card for what the dashboard hides. Each chip is a switch: pressed means hidden. Changes save at
- * once, and hiding is display only, so nothing about routing or stored keys changes.
+ * Read-only Settings card: what the dashboard hides and where that list comes from. The list is set by
+ * environment variables, so changing it is a deploy, not a click.
  */
-export function VisibilitySettings({ visibility, defaults, providers, models, onChange, onToast }: {
-  visibility: DashboardVisibility;
-  defaults: DashboardVisibility | null;
-  providers: Provider[];
-  models: Model[];
-  onChange: (next: DashboardVisibility) => void;
-  onToast: (message: string) => void;
-}) {
-  const [saving, setSaving] = useState(false);
-  // Models worth a switch: anything not ready, plus anything already hidden on its own.
-  const candidates = models.filter((model) => model.status !== "ready" || visibility.models.includes(model.id));
-
-  async function save(next: DashboardVisibility, message: string) {
-    if (saving) return;
-    setSaving(true);
-    try {
-      const response = await fetch("/api/admin/settings/visibility", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) { onToast(data?.error ? `Could not save: ${data.error}` : "Could not save visibility"); return; }
-      onChange({ providers: data.providers, models: data.models });
-      onToast(message);
-    } catch { onToast("Could not save visibility"); }
-    finally { setSaving(false); }
-  }
-
-  const toggleProvider = (provider: Provider) => {
-    const hidden = visibility.providers.includes(provider.id);
-    void save({ ...visibility, providers: hidden ? visibility.providers.filter((id) => id !== provider.id) : [...visibility.providers, provider.id] }, `${provider.label} ${hidden ? "shown" : "hidden"}`);
-  };
-  const toggleModel = (model: Model) => {
-    const hidden = visibility.models.includes(model.id);
-    void save({ ...visibility, models: hidden ? visibility.models.filter((id) => id !== model.id) : [...visibility.models, model.id] }, `${model.label} ${hidden ? "shown" : "hidden"}`);
-  };
+export function VisibilitySettings({ info, providers, models }: { info: VisibilityInfo; providers: Provider[]; models: Model[] }) {
+  const providerLabel = (id: string) => providers.find((provider) => provider.id === id)?.label ?? id;
+  const modelLabel = (id: string) => models.find((model) => model.id === id)?.label ?? id;
+  const variables = info.variables ?? { providers: "DASHBOARD_HIDDEN_PROVIDERS", models: "DASHBOARD_HIDDEN_MODELS" };
+  const from = (which: "env" | "default" | undefined, name: string) => which === "env" ? <>set by <code>{name}</code></> : <>defaults, <code>{name}</code> unset</>;
 
   return (
     <section className="panel section-card settings-card" aria-labelledby="visibility-heading">
@@ -51,33 +27,23 @@ export function VisibilitySettings({ visibility, defaults, providers, models, on
         <span className="settings-card-icon"><EyeOff size={15} /></span>
         <div>
           <h2 id="visibility-heading">Hidden from the dashboard</h2>
-          <p>Highlighted entries are hidden from Providers, Models and the Playground. Select one to show it again. Routing, aliases and /v1/models are unchanged.</p>
+          <p>These are left out of Providers, Models and the Playground. Routing, aliases and /v1/models are unchanged.</p>
         </div>
       </div>
-      <p className="visibility-label">Providers <small>{visibility.providers.length} hidden</small></p>
+      <p className="visibility-label">Providers <small>{info.providers.length} hidden · {from(info.source?.providers, variables.providers)}</small></p>
       <div className="filter-row visibility-chips">
-        {providers.map((provider) => {
-          const hidden = visibility.providers.includes(provider.id);
-          return <button key={provider.id} type="button" className={`filter-chip ${hidden ? "active" : ""}`} aria-pressed={hidden} disabled={saving} onClick={() => toggleProvider(provider)}>{provider.label}</button>;
-        })}
+        {info.providers.length ? info.providers.map((id) => <span key={id} className="filter-chip active" title={id}>{providerLabel(id)}</span>) : <span className="muted">None</span>}
       </div>
-      <p className="visibility-label">Models not ready <small>{visibility.models.length} hidden on their own</small></p>
+      <p className="visibility-label">Models <small>{info.models.length} hidden on their own · {from(info.source?.models, variables.models)}</small></p>
       <div className="filter-row visibility-chips">
-        {candidates.map((model) => {
-          const hidden = visibility.models.includes(model.id);
-          const viaProvider = !hidden && isModelHidden(model, visibility);
-          return (
-            <button key={model.id} type="button" className={`filter-chip ${hidden ? "active" : ""}`} aria-pressed={hidden} disabled={saving || viaProvider} title={viaProvider ? "Hidden with its provider" : model.id} onClick={() => toggleModel(model)}>
-              {model.label} <small>{model.provider}{viaProvider ? " · provider hidden" : ""}</small>
-            </button>
-          );
-        })}
+        {info.models.length ? info.models.map((id) => <span key={id} className="filter-chip active" title={id}>{modelLabel(id)}</span>) : <span className="muted">None</span>}
       </div>
-      {defaults && (
-        <button type="button" className="text-button" disabled={saving} onClick={() => void save(defaults, "Visibility reset to the defaults")}>
-          <RotateCcw size={12} /> Reset to defaults
-        </button>
-      )}
+      {!!info.unknown?.length && <p className="error-text">Ignored, no such provider or model: {info.unknown.join(", ")}</p>}
+      <p className="muted settings-note">
+        To change the list, set <code>{variables.providers}</code> and <code>{variables.models}</code> in the Vercel project to comma-separated IDs
+        (for example <code>apinex,azure</code> or <code>groq/llama-3.1-8b-instant</code>), or to <code>none</code> to show everything, then redeploy.
+        Remove a variable to go back to its defaults.
+      </p>
     </section>
   );
 }

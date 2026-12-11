@@ -5,37 +5,39 @@ import { DEFAULT_DASHBOARD_VISIBILITY, type DashboardVisibility } from "@/lib/da
 export type { DashboardVisibility };
 export { DEFAULT_DASHBOARD_VISIBILITY, isModelHidden, visibleModels, visibleProviders } from "@/lib/dashboard-visibility-filter";
 
-export const VISIBILITY_SETTING_ID = "dashboard-visibility";
+/** Comma-separated provider IDs to hide, for example `apinex,azure`. Unset: the defaults. `none`: hide no provider. */
+export const HIDDEN_PROVIDERS_ENV = "DASHBOARD_HIDDEN_PROVIDERS";
+/** Comma-separated model IDs to hide, for example `groq/llama-3.1-8b-instant`. Unset: the defaults. `none`: hide no model on its own. */
+export const HIDDEN_MODELS_ENV = "DASHBOARD_HIDDEN_MODELS";
 
 const KNOWN_PROVIDERS = new Set<string>(env.providers.map((provider) => provider.id));
 
-/** Validates a stored or submitted visibility object; unknown IDs are refused so a typo cannot hide nothing silently. */
-export function parseVisibility(value: unknown): { visibility?: DashboardVisibility; error?: string } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "Visibility must be an object with providers and models arrays." };
-  const input = value as Record<string, unknown>;
-  if (!Array.isArray(input.providers) || !Array.isArray(input.models)) return { error: "providers and models must both be arrays." };
-  if (input.providers.length > 100 || input.models.length > 500) return { error: "Too many hidden entries." };
-  const providers = [...new Set(input.providers)];
-  const models = [...new Set(input.models)];
-  const badProvider = providers.find((id) => typeof id !== "string" || !KNOWN_PROVIDERS.has(id));
-  if (badProvider !== undefined) return { error: `Unknown provider: ${String(badProvider)}.` };
-  const badModel = models.find((id) => typeof id !== "string" || !MODEL_BY_ID.has(id));
-  if (badModel !== undefined) return { error: `Unknown model: ${String(badModel)}.` };
-  return { visibility: { providers: providers as string[], models: models as string[] } };
+export interface ResolvedVisibility extends DashboardVisibility {
+  /** Where each list came from: the environment variable, or the defaults because it is unset. */
+  source: { providers: "env" | "default"; models: "env" | "default" };
+  /** IDs in the variables that match no provider or model; they are ignored. */
+  unknown: string[];
+}
+
+function parseList(raw: string): string[] {
+  const value = raw.trim();
+  if (!value || value.toLowerCase() === "none") return [];
+  return [...new Set(value.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean))];
 }
 
 /**
- * The saved setting, or the owner's defaults when nothing is saved. A saved entry that no longer exists in the
- * code (a removed provider or model) is dropped rather than failing the whole setting.
+ * The hide list from the environment. Each variable is read on its own: an unset one keeps its default list, so
+ * setting only DASHBOARD_HIDDEN_MODELS leaves the default providers hidden. Changing a value needs a redeploy.
  */
-export function resolveVisibility(stored: unknown): DashboardVisibility & { source: "saved" | "default" } {
-  const saved = stored as { providers?: unknown; models?: unknown } | null | undefined;
-  if (saved && Array.isArray(saved.providers) && Array.isArray(saved.models)) {
-    return {
-      providers: saved.providers.filter((id): id is string => typeof id === "string" && KNOWN_PROVIDERS.has(id)),
-      models: saved.models.filter((id): id is string => typeof id === "string" && MODEL_BY_ID.has(id)),
-      source: "saved",
-    };
-  }
-  return { ...DEFAULT_DASHBOARD_VISIBILITY, source: "default" };
+export function visibilityFromEnv(source: Record<string, string | undefined> = process.env): ResolvedVisibility {
+  const rawProviders = source[HIDDEN_PROVIDERS_ENV];
+  const rawModels = source[HIDDEN_MODELS_ENV];
+  const providers = rawProviders === undefined ? DEFAULT_DASHBOARD_VISIBILITY.providers : parseList(rawProviders);
+  const models = rawModels === undefined ? DEFAULT_DASHBOARD_VISIBILITY.models : parseList(rawModels);
+  return {
+    providers: providers.filter((id) => KNOWN_PROVIDERS.has(id)),
+    models: models.filter((id) => MODEL_BY_ID.has(id)),
+    source: { providers: rawProviders === undefined ? "default" : "env", models: rawModels === undefined ? "default" : "env" },
+    unknown: [...providers.filter((id) => !KNOWN_PROVIDERS.has(id)), ...models.filter((id) => !MODEL_BY_ID.has(id))],
+  };
 }

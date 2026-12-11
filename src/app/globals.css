@@ -284,4 +284,4 @@ tr:last-child td { border-bottom: none; }
 .lab-quote{display:block;border-left:2px solid #3b4a4f;padding-left:8px;margin-top:4px;font-style:italic}
 .lab-quote::before,.lab-quote::after{content:none}
 .visibility-label{margin:16px 0 7px!important;font-size:10px!important;font-weight:650;color:#c3ccd1!important}.visibility-label small{margin-left:6px;color:#7f8b91;font-weight:400}
-.visibility-chips{flex-wrap:wrap;margin-bottom:4px}.visibility-chips .filter-chip:disabled{cursor:default;opacity:.55}.visibility-chips .filter-chip.active{border-color:#5a4a2a;background:#241f15;color:#e4c580}
+.visibility-chips{flex-wrap:wrap;margin-bottom:4px}.visibility-chips .filter-chip{cursor:default}.visibility-chips .filter-chip.active{border-color:#5a4a2a;background:#241f15;color:#e4c580}
