@@ -16,6 +16,10 @@ const PROVIDER_LOGOS = {
   elevenlabs: { src: "/brand/providers/elevenlabs.svg", width: 96, height: 96 },
   apinex: { src: "/brand/providers/apinex.png", width: 96, height: 96 },
   cloudflare: { src: "/brand/providers/cloudflare.png", width: 99, height: 96 },
+  sightengine: { src: "/brand/providers/sightengine.svg", width: 96, height: 96 },
+  exa: { src: "/brand/providers/exa.svg", width: 64, height: 64 },
+  tavily: { src: "/brand/providers/tavily.svg", width: 55, height: 55 },
+  firecrawl: { src: "/brand/providers/firecrawl.png", width: 67, height: 96 },
 } as const;
 
 type ProviderId = keyof typeof PROVIDER_LOGOS;
