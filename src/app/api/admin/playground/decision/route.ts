@@ -8,6 +8,9 @@ import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
 import { randomUUID } from "node:crypto";
 import { tokenCounts } from "@/lib/usage/tokens";
+import { isChatDecisionModel, runChatDecision } from "@/lib/decisions/chat-decision";
+import { chatDeciderModels, CHAT_DECIDER_ALIAS } from "@/lib/decisions/chat-decider-models";
+import { chatDecisionCaller, PLAYGROUND_KEY } from "@/lib/internal-chat";
 
 export const runtime = "nodejs";
 
@@ -26,7 +29,8 @@ export async function GET() {
       jev = [];
     }
   }
-  return Response.json({ data: [...jev, ...openRouter] }, { headers: { "cache-control": "no-store" } });
+  const chat = [{ id: CHAT_DECIDER_ALIAS, name: "Chat decider (tries eligible chat models)", provider: "freerouter" }, ...chatDeciderModels().map((model) => ({ id: model.id, name: `${model.label} (chat)`, provider: model.provider }))];
+  return Response.json({ data: [...jev, ...openRouter, ...chat] }, { headers: { "cache-control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -42,6 +46,15 @@ export async function POST(request: Request) {
   if (isOpenRouterDecisionModel(input.body.model)) {
     if (protocol !== "decisions") return jsonError(400, "OpenRouter decision models use the decisions protocol only", "unsupported_parameter");
     return runOpenRouterDecision({ requestId: `playground_${randomUUID()}`, clientId: "admin-playground", body: input.body });
+  }
+  if (isChatDecisionModel(input.body.model)) {
+    if (protocol !== "decisions") return jsonError(400, "Chat decision models use the decisions protocol only", "unsupported_parameter");
+    const origin = new URL(request.url).origin;
+    return runChatDecision({
+      requestId: `playground_${randomUUID()}`,
+      body: input.body,
+      call: chatDecisionCaller(origin, PLAYGROUND_KEY, request.signal),
+    });
   }
   if (!env.jevKey) return jsonError(503, "Jev is not configured", "jev_unavailable");
 

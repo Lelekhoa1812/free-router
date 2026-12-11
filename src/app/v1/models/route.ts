@@ -3,6 +3,8 @@ import { authenticateClient } from "@/lib/auth/client";
 import { env } from "@/lib/env";
 import { availablePublicEmbeddingModels } from "@/lib/models/embedding-availability";
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
+import { chatDeciderModels, CHAT_DECIDER_ALIAS } from "@/lib/decisions/chat-decider-models";
+import { humanizerModels, HUMANIZER_ALIAS } from "@/lib/humanizer/models";
 import { IMAGE_MODELS } from "@/lib/models/image-catalog";
 import { availablePublicDocumentModels, availablePublicRerankModels } from "@/lib/models/retrieval-availability";
 import { availablePublicExtractModels, availablePublicModerationModels, availablePublicSearchModels, availablePublicTranslationModels } from "@/lib/models/service-availability";
@@ -10,11 +12,17 @@ const noStore = { "cache-control": "no-store" };
 
 export async function GET(request: Request) {
   const type = new URL(request.url).searchParams.get("type");
-  const scope = type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : type === "moderation" ? "moderation" : type === "extract" ? "extract" : type === "translation" ? "translation" : type === "search" ? "search" : ["chat", "responses", "embeddings"];
+  const scope = type === "humanizer" ? "chat" : type === "decision" ? "decisions" : type === "embedding" ? "embeddings" : type === "rerank" ? "rerank" : type === "document" ? "documents" : type === "image" ? "images" : type === "moderation" ? "moderation" : type === "extract" ? "extract" : type === "translation" ? "translation" : type === "search" ? "search" : ["chat", "responses", "embeddings"];
   const auth = await authenticateClient(request, scope);
   if ("error" in auth) {
     const status = auth.error === "invalid_api_key" ? 401 : 403;
     return Response.json({ error: { message: status === 401 ? "Invalid API key" : "API key cannot access this request", type: status === 401 ? "authentication_error" : "invalid_request_error", code: auth.error || "insufficient_scope" } }, { status, headers: noStore });
+  }
+
+  if (type === "humanizer") {
+    const now = Math.floor(Date.now() / 1000);
+    const data = [{ id: HUMANIZER_ALIAS, object: "model", created: now, owned_by: "freerouter", name: "FreeRouter humanizer (tries eligible chat models in order)" }, ...humanizerModels().map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: model.label, context_window: model.context }))];
+    return Response.json({ object: "list", data: data.filter((model) => model.id === HUMANIZER_ALIAS || !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id)) }, { headers: noStore });
   }
 
   if (type === "image") {
@@ -48,7 +56,8 @@ export async function GET(request: Request) {
         jev = [];
       }
     }
-    const data = [...jev, ...openRouter].filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id));
+    const chat = [{ id: CHAT_DECIDER_ALIAS, object: "model", created: now, owned_by: "freerouter", name: "FreeRouter chat decider (tries eligible chat models in order)" }, ...chatDeciderModels().map((model) => ({ id: model.id, object: "model", created: now, owned_by: model.provider, name: `${model.label} (chat decider)` }))];
+    const data = [...jev, ...openRouter, ...chat].filter((model) => !auth.key.models || auth.key.models.includes("*") || auth.key.models.includes(model.id));
     return Response.json({ object: "list", data }, { headers: noStore });
   }
 

@@ -12,6 +12,7 @@ describe("public endpoint reference inventory", () => {
       "GET /v1/responses/{id}/input_items",
       "DELETE /v1/responses/{id}",
     ]);
+    expect(ENDPOINT_DOCS.humanizer.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /v1/humanizer", "GET /v1/models?type=humanizer"]);
     expect(ENDPOINT_DOCS.decisions.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "GET /v1/models?type=decision",
       "GET /v1/systemone/models",

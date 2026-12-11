@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Activity, ArrowUpRight, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, FileText, Globe, Image as ImageIcon, KeyRound, Languages, Layers3, MessageSquareText, Mic, Search, ShieldCheck, Sparkles, Waypoints } from "lucide-react";
+import { Activity, ArrowUpRight, Feather, AudioLines, BookOpen, Check, Clipboard, Code2, Cpu, ExternalLink, FileText, Globe, Image as ImageIcon, KeyRound, Languages, Layers3, MessageSquareText, Mic, Search, ShieldCheck, Sparkles, Waypoints } from "lucide-react";
 import { DOCUMENTED_EMBEDDING_POLICY, ENDPOINT_DOCS, type EndpointDoc } from "@/lib/endpoints-docs";
 import { EMBEDDING_MODELS } from "@/lib/models/embedding-catalog";
 import { DOCUMENT_MODELS, RERANK_MODELS } from "@/lib/models/retrieval-catalog";
@@ -13,7 +13,7 @@ import { EXTRACT_MODELS } from "@/lib/models/extract-catalog";
 import { TRANSLATION_MODELS } from "@/lib/models/translation-catalog";
 import { SEARCH_MODELS } from "@/lib/models/search-catalog";
 
-type Section = "llm" | "decisions" | "embeddings" | "retrieval" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
+type Section = "llm" | "humanizer" | "decisions" | "embeddings" | "retrieval" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
 type Language = "curl" | "typescript" | "python";
 
 export function EndpointsPage() {
@@ -78,8 +78,38 @@ stream = client.chat.completions.create(
 for chunk in stream:
     print(chunk.choices[0].delta.content or "", end="")`,
       },
+      humanizer: {
+        curl: `curl ${url}/humanizer -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "Content-Type: application/json" -d '{"model":"fr-humanizer","humanizer":{"mode":"rewrite"},"messages":[{"role":"user","content":"In today\u2019s fast-paced world, our new feature plays a pivotal role in enhancing productivity. I hope this helps!"}]}'`,
+        typescript: `const response = await fetch("${url}/humanizer", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer <FREEROUTER_API_KEY>",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "fr-humanizer",
+    humanizer: { mode: "respond" },
+    messages: [{ role: "user", content: "Tell my team the release moves to Monday because the payment API changed." }],
+  }),
+});
+const completion = await response.json();
+console.log(completion.choices[0].message.content);`,
+        python: `import requests
+
+response = requests.post(
+    "${url}/humanizer",
+    headers={"Authorization": "Bearer <FREEROUTER_API_KEY>"},
+    json={
+        "model": "fr-humanizer",
+        "humanizer": {"mode": "rewrite", "voice_sample": open("my-writing.txt").read()},
+        "messages": [{"role": "user", "content": open("draft.md").read()}],
+    },
+    timeout=300,
+)
+print(response.json()["choices"][0]["message"]["content"])`,
+      },
       decisions: {
-        curl: `curl ${url}/decisions -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "Content-Type: application/json" -d '{"model":"jev/jev-latest","input":"The user asks to refactor a TypeScript service.","questions":[{"type":"choice","name":"task","options":[{"value":"code","label":"Write or change code"},{"value":"explain","label":"Explain existing code"}]}]}'`,
+        curl: `curl ${url}/decisions -H "Authorization: Bearer \$FREEROUTER_API_KEY" -H "Content-Type: application/json" -d '{"model":"jev/jev-latest","input":"The user asks to refactor a TypeScript service.","questions":[{"type":"choice","name":"task","instructions":"What kind of task is this?","choices":[{"value":"code","description":"Write or change code"},{"value":"explain","description":"Explain existing code"}]}]}'`,
         typescript: `const response = await fetch("${url}/decisions", {
   method: "POST",
   headers: {
@@ -89,9 +119,9 @@ for chunk in stream:
   body: JSON.stringify({
     model: "jev/jev-latest",
     input: "The user asks to refactor a TypeScript service.",
-    questions: [{ type: "choice", name: "task", options: [
-      { value: "code", label: "Write or change code" },
-      { value: "explain", label: "Explain existing code" },
+    questions: [{ type: "choice", name: "task", instructions: "What kind of task is this?", choices: [
+      { value: "code", description: "Write or change code" },
+      { value: "explain", description: "Explain existing code" },
     ] }],
   }),
 });
@@ -104,9 +134,9 @@ response = requests.post(
     json={
         "model": "jev/jev-latest",
         "input": "The user asks to refactor a TypeScript service.",
-        "questions": [{"type": "choice", "name": "task", "options": [
-            {"value": "code", "label": "Write or change code"},
-            {"value": "explain", "label": "Explain existing code"},
+        "questions": [{"type": "choice", "name": "task", "instructions": "What kind of task is this?", "choices": [
+            {"value": "code", "description": "Write or change code"},
+            {"value": "explain", "description": "Explain existing code"},
         ]}],
     },
 )
@@ -381,7 +411,8 @@ for item in read["data"]:
 
   const sections = [
     { id: "llm" as Section, label: "LLM APIs", eyebrow: "OPENAI-COMPATIBLE", title: "Generate with chat or Responses", detail: "Use a routing alias for eligible chat requests, or pin a provider-qualified model when you need a specific model contract.", icon: MessageSquareText },
-    { id: "decisions" as Section, label: "Decisions", eyebrow: "DECISION MODELS", title: "Ask a decision model to decide", detail: "Run named questions against evidence through either OpenAI Decisions or the native TypeSafe System One contract.", icon: Waypoints },
+    { id: "humanizer" as Section, label: "Humanizer", eyebrow: "HUMAN-SOUNDING PROSE", title: "Write or rewrite text that reads as human", detail: "A chat completion with a style guide built in. It strips the patterns that make text read as machine-written and runs only on models able to follow it.", icon: Feather },
+    { id: "decisions" as Section, label: "Decisions", eyebrow: "DECISION MODELS", title: "Ask a decision model to decide", detail: "Run named questions against evidence on Jev, OpenRouter's free deciders or free chat models, through OpenAI Decisions or the native TypeSafe System One contract.", icon: Waypoints },
     { id: "embeddings" as Section, label: "Embeddings", eyebrow: "VECTOR REPRESENTATIONS", title: "Embed with a named model", detail: "Embedding models are selected explicitly by model ID. This endpoint never uses fr-auto or another routing alias.", icon: Layers3 },
     { id: "retrieval" as Section, label: "Rerank & parse", eyebrow: "RETRIEVAL MODELS", title: "Rerank and parse with named models", detail: "Reranking orders candidate passages for a query. Document parsing extracts Markdown from one page image. Both take an explicit model ID and never use an alias.", icon: Layers3 },
     { id: "audio" as Section, label: "Speech & transcription", eyebrow: "AUDIO MODELS", title: "Speak and transcribe with named models", detail: "Text to speech streams audio from Fish Audio or ElevenLabs. Speech to text returns a transcript for one uploaded file. Both take an explicit model ID and never use an alias.", icon: AudioLines },
@@ -429,7 +460,8 @@ for item in read["data"]:
         <div className="endpoint-section-heading"><div className="endpoint-section-icon"><Icon size={18}/></div><div><span className="endpoints-eyebrow">{current.eyebrow}</span><h2>{current.title}</h2><p>{current.detail}</p></div></div>
 
         {section === "llm" && <div className="endpoint-note endpoint-note-blue"><Sparkles size={15}/><span><b>Cursor-ready:</b> set the OpenAI base URL to your deployment plus <code>/v1</code>, then select <code>fr-auto</code> or <code>fr-code</code>. Cursor's own Auto selector is separate. Chat and Responses use ordinary OpenAI-compatible request shapes.</span></div>}
-        {section === "decisions" && <div className="endpoint-note endpoint-note-violet"><Waypoints size={15}/><span>Decision models are discovered separately from chat models. Jev and the OpenRouter models <code>perplexity/pplx-decider-v1.3:free</code> and <code>perplexity/pplx-decider-flash-v1.3:free</code> are served by the same route, and the OpenRouter ones take the <code>:free</code> slug only. Decision requests do not stream; send <code>stream:false</code> or omit the field. The optional internal classifier is used only by <code>fr-auto</code> and never replaces the LLM answer.</span></div>}
+        {section === "humanizer" && <div className="endpoint-note endpoint-note-green"><Feather size={15}/><span><b>Same key as chat:</b> the humanizer needs the <code>chat</code> scope. <code>fr-humanizer</code> tries the eligible models in order and fails over; name one from <code>GET /v1/models?type=humanizer</code> to pin it. The style guide is adapted from the MIT-licensed <a href="https://github.com/blader/humanizer" target="_blank" rel="noreferrer">blader/humanizer</a> skill.</span></div>}
+        {section === "decisions" && <div className="endpoint-note endpoint-note-violet"><Waypoints size={15}/><span>Decision models are discovered separately from chat models. Jev and the OpenRouter models <code>perplexity/pplx-decider-v1.3:free</code> and <code>perplexity/pplx-decider-flash-v1.3:free</code> are served by the same route, and the OpenRouter ones take the <code>:free</code> slug only. <code>fr-decider</code> and the chat decider models answer on free chat models with a strict JSON schema, up to 40 questions a request. Decision requests do not stream; send <code>stream:false</code> or omit the field. The optional internal classifier is used only by <code>fr-auto</code> and never replaces the LLM answer.</span></div>}
         {section === "retrieval" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> there is no retrieval alias or automatic routing. Each request names one rerank or parse model. Documents over the model's pair window are rejected unless <code>truncate</code> is set to <code>END</code>.</span></div>}
         {section === "images" && <div className="endpoint-note endpoint-note-violet"><ImageIcon size={15}/><span><b>Explicit model selection:</b> there is no image alias or automatic routing. Cloudflare Workers AI tokens and account IDs are configured on the Providers page. Each account has a daily Workers AI allowance, and a slot that runs out is skipped for an hour.</span></div>}
         {section === "ocr" && <div className="endpoint-note endpoint-note-blue"><FileText size={15}/><span><b>Explicit model selection:</b> there is no OCR alias or automatic routing. OCR runs on Chandra pipelines saved in Datalab, one per Providers slot. A PDF longer than 30 pages is rejected with HTTP 413; split it and send the parts.</span></div>}
@@ -443,11 +475,11 @@ for item in read["data"]:
         {section === "audio" && <div className="endpoint-note endpoint-note-blue"><AudioLines size={15}/><span><b>Explicit model selection:</b> there is no audio alias or automatic routing. Fish Audio and ElevenLabs keys are configured on the Providers page. <code>fish/s3-pro-free</code> speech needs no account credit. ElevenLabs speech draws on the plan's monthly characters and transcription on its credits. WAV output is available from Fish only.</span></div>}
         {section === "embeddings" && <div className="endpoint-note endpoint-note-green"><Layers3 size={15}/><span><b>Explicit model selection:</b> {DOCUMENTED_EMBEDDING_POLICY.autoRouted ? "This endpoint supports automatic routing." : "there is no embedding alias or automatic model routing."} Request one concrete embedding model ID from <code>{DOCUMENTED_EMBEDDING_POLICY.discoveryPath}</code>. Chat aliases such as <code>fr-auto</code> are not embedding models.</span></div>}
 
-        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "decisions" ? "Jev Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : section === "images" ? "Image generation" : section === "ocr" ? "Document OCR" : section === "moderation" ? "Text moderation" : section === "extract" ? "Web extract" : section === "translation" ? "Translation" : section === "search" ? "Web search" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
+        <div className="endpoint-list-heading"><div><span className="endpoints-eyebrow">ENDPOINT DIRECTORY</span><h3>{section === "llm" ? "Chat & Responses" : section === "humanizer" ? "Humanizer" : section === "decisions" ? "Decisions" : section === "retrieval" ? "Rerank & document parsing" : section === "audio" ? "Speech & transcription" : section === "images" ? "Image generation" : section === "ocr" ? "Document OCR" : section === "moderation" ? "Text moderation" : section === "extract" ? "Web extract" : section === "translation" ? "Translation" : section === "search" ? "Web search" : "Vector embeddings"}</h3></div><span className="endpoint-count">{ENDPOINT_DOCS[section].length} routes</span></div>
         <div className="endpoint-directory">{ENDPOINT_DOCS[section].map((endpoint) => <EndpointRow key={`${endpoint.method} ${endpoint.path}`} endpoint={endpoint} onCopy={copy} copied={copied}/>)}</div>
 
         <section className="endpoint-example panel">
-          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : section === "images" ? "Generate an image" : section === "ocr" ? "Read a document" : section === "moderation" ? "Check a text" : section === "extract" ? "Read a page" : section === "translation" ? "Translate a text" : section === "search" ? "Search the web" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
+          <div className="endpoint-example-head"><div><span className="endpoints-eyebrow">QUICKSTART</span><h3>{section === "llm" ? "Stream a chat completion" : section === "humanizer" ? "Rewrite text so it reads as human" : section === "decisions" ? "Create a decision" : section === "retrieval" ? "Rank passages for a query" : section === "audio" ? "Generate speech" : section === "images" ? "Generate an image" : section === "ocr" ? "Read a document" : section === "moderation" ? "Check a text" : section === "extract" ? "Read a page" : section === "translation" ? "Translate a text" : section === "search" ? "Search the web" : "Create a vector"}</h3></div><div className="endpoint-language-tabs" role="tablist" aria-label="Example language">{(["curl", "typescript", "python"] as const).map((lang) => <button key={lang} role="tab" aria-selected={language === lang} className={language === lang ? "active" : ""} onClick={() => setLanguage(lang)}>{lang === "typescript" ? "TypeScript" : lang === "python" ? "Python" : "cURL"}</button>)}</div></div>
           <div className="endpoint-code-wrap"><pre><code>{examples[section][language]}</code></pre><button className="endpoint-code-copy" onClick={() => void copy(examples[section][language], "Example copied")} aria-label="Copy example">{copied === "Example copied" ? <Check size={14}/> : <Clipboard size={14}/>}<span>{copied === "Example copied" ? "Copied" : "Copy"}</span></button></div>
         </section>
 
@@ -489,9 +521,13 @@ for item in read["data"]:
             <ContractCard icon={<Search size={15}/>} title="Query & filters" body="Send a query of up to 2,000 characters and up to 10 results. include_domains or exclude_domains (not both) take up to 20 bare domains; start_published_date and end_published_date take ISO 8601 dates." />
             <ContractCard icon={<FileText size={15}/>} title="Results" body="Each result carries its title, URL, published date and author where the provider knows them (Firecrawl returns neither). contents chooses highlights (the default), page text of up to 4,000 characters (Exa and Tavily only; firecrawl/search returns 400 unsupported_parameter), or none for links only. usage reports cost_usd for Exa (an estimate, not an invoice) or credits for Tavily and Firecrawl." />
             <ContractCard icon={<Activity size={15}/>} title="Key rotation & balance" body="Requests rotate across healthy slots of the model's provider. A slot whose free balance is used up is skipped until it renews; a rejected key is marked invalid. A query the provider refuses is returned at once without failover." />
+          </> : section === "humanizer" ? <>
+            <ContractCard icon={<Feather size={15}/>} title="Two modes" body="respond (the default) answers the request in plain human prose. rewrite treats your last message as text to edit: facts, names, numbers, quotes and code stay as they are, and text with no tells comes back unchanged." />
+            <ContractCard icon={<Code2 size={15}/>} title="Chat contract" body="The body is an OpenAI chat completion plus an optional humanizer object (mode, voice_sample of up to 8,000 characters). stream, temperature and the output limit work as in chat. tools, tool_choice, response_format and n above 1 return 400." />
+            <ContractCard icon={<Layers3 size={15}/>} title="Eligible models" body="Ready chat models with at least 32k context and 4k output, minus small (8B, 20B, 4B, 3B active) and code-only models. A model outside the list returns 400 model_not_eligible with the reason." />
           </> : section === "decisions" ? <>
             <ContractCard icon={<Waypoints size={15}/>} title="Two wire contracts" body="Use /v1/decisions for OpenAI's ordered question format, or /v1/systemone for TypeSafe's native state and named questions. The same FreeRouter key works for both." />
-            <ContractCard icon={<Activity size={15}/>} title="Jev credits & streaming" body="Calls consume the existing TypeSafe account credits. FreeRouter does not top up. Jev has no streaming contract; stream:true is rejected." />
+            <ContractCard icon={<Activity size={15}/>} title="Credits & streaming" body="Jev calls consume the existing TypeSafe account credits; OpenRouter deciders and chat deciders use free quota. Decisions never stream; stream:true is rejected." />
             <ContractCard icon={<Code2 size={15}/>} title="Typed answers" body="Choice values preserve string and boolean types. Score answers preserve fractional expected-level values and confidence separately." />
           </> : <>
             <ContractCard icon={<Layers3 size={15}/>} title="Available model IDs" body="The certified catalog below lists every model FreeRouter can serve. Discovery is filtered by configured healthy credentials and this key's model policy. Use GET /v1/models?type=embedding for models available to you now." />

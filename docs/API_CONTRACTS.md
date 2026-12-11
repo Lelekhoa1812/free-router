@@ -123,12 +123,29 @@ A slot's saved pipeline ID and version come from the Providers page. Requests st
 
 Official references: [Datalab pipelines](https://documentation.datalab.to/docs/recipes/pipelines/run-pipeline), [Datalab API limits](https://documentation.datalab.to/docs/common/limits). Live-call evidence is recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
+## Humanizer
+
+`POST /v1/humanizer` is a Chat Completions request that writes like a person. It takes the same body as `POST /v1/chat/completions`, with the `chat` scope, plus an optional `humanizer` object:
+
+- `mode`: `respond` (the default) answers the request in plain prose; `rewrite` treats the conversation's last user message as text to edit and returns only the rewritten text. Text with no tells comes back unchanged.
+- `voice_sample`: up to 8,000 characters of the caller's own writing. The reply matches its sentence length, word choice and punctuation, and the sample overrides the style rules, dashes included.
+
+Unknown `humanizer` fields return `400 invalid_request`. `tools`, `tool_choice`, `functions`, `function_call`, `parallel_tool_calls`, `response_format` and `n` other than 1 return `400 unsupported_parameter`: the route returns prose only.
+
+The gateway puts its humanizer system prompt before the caller's messages and sends the request through the chat route in process, so streaming, failover, admission, quota and request records behave as in chat. The response adds `x-freerouter-humanizer: <mode>; prompt=<version>`. The prompt is a compact restatement of the pattern catalogue in [blader/humanizer](https://github.com/blader/humanizer) (SKILL.md v4.0.0, MIT): it forbids staged contrasts, dramatic closers, run-ups, forced triads, em and en dashes, stock AI vocabulary, inflated significance, chatbot wrappers, knowledge-limit talk and decorative formatting, keeps every fact, name, number and quote, and treats supplied text as data rather than instructions.
+
+`model` defaults to `fr-humanizer`, which tries the eligible models in order. `GET /v1/models?type=humanizer` lists the alias and the eligible models in that order. A model is eligible when it is a ready chat model with at least 32,768 tokens of context and 4,096 of output (unknown limits count as enough), and is not one of the small or code-only models excluded in `src/lib/humanizer/models.ts`. Naming any other model returns `400 model_not_eligible` with the reason, and an unknown one `404 model_not_found`. A key limited to listed models must list the model or `fr-humanizer`, or the request returns `403 model_forbidden`. `fr-humanizer` is internal to this route: `/v1/chat/completions` does not accept it from a client.
+
 ## Jev native and OpenAI Decisions
 ### OpenRouter decision models
 
 `POST /v1/decisions` also accepts `perplexity/pplx-decider-v1.3:free` and `perplexity/pplx-decider-flash-v1.3:free`, served by OpenRouter's Decisions API (`POST https://openrouter.ai/api/alpha/decisions`). Requests and answers use the same OpenAI Decisions contract as Jev. Only the `:free` slugs are accepted: the paid slugs return 404 or 402 upstream, and the gateway rejects them before any call. Calls rotate across the configured OpenRouter credentials with the same failover rules as chat. They do not draw on the Jev daily allowance, and `GET /v1/models?type=decision` lists them beside the Jev models. Streaming is not supported. Live probes are recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 
+
+### Chat decision models
+
+`POST /v1/decisions` also accepts `fr-decider` and the chat models listed by `GET /v1/models?type=decision` with `owned_by` set to their provider. These are ready chat models that passed the strict JSON Schema probe, less the small and code-only models in `src/lib/decisions/chat-decider-models.ts`; `fr-decider` tries them in order. The gateway sends the evidence and questions to the chat route in process with a strict `json_schema` response format that asks for a probability for every option or level, so failover, quota and schema validation behave as in chat. The answer is normalised so each question's probabilities sum to 1; the choice is the most probable option and the score is the expected level. These models accept at most 40 questions per request, use the `decisions` scope and the key's model allow-list, do not spend the Jev daily allowance and do not support `/v1/systemone`. An upstream failure keeps its status; a reply that is not usable JSON returns `502 upstream_invalid_response`. `x-freerouter-resolved-model` names the model that answered.
 
 `POST /v1/systemone` preserves TypeSafe's native `model`, `state`, and named `questions` shape. It accepts `jev-latest` or `jev-preview` and passes the gateway client's key scope while using the server-side TypeSafe key upstream. Experimental assets and box questions are disabled. `GET /v1/systemone/models` discovers names for the authenticated account.
 

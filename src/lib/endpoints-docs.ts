@@ -17,10 +17,14 @@ export const ENDPOINT_DOCS = {
     { method: "GET", path: "/v1/responses/{id}/input_items", title: "List input items", description: "Lists stored input items with cursor pagination.", auth: "client", scope: "responses" },
     { method: "DELETE", path: "/v1/responses/{id}", title: "Delete response", description: "Deletes this key’s stored response resource.", auth: "client", scope: "responses" },
   ] satisfies EndpointDoc[],
+  humanizer: [
+    { method: "POST", path: "/v1/humanizer", title: "Humanizer", description: "An OpenAI chat completion written to a human-writing style guide. Set humanizer.mode to respond (answer the request) or rewrite (edit the text you send), and optionally humanizer.voice_sample to match your own voice. Streams like chat; tools and response_format are refused.", auth: "client", scope: "chat" },
+    { method: "GET", path: "/v1/models?type=humanizer", title: "Discover humanizer models", description: "Lists fr-humanizer and the models it may use, in the order it tries them. Small, code-only and short-context models are left out.", auth: "client", scope: "chat" },
+  ] satisfies EndpointDoc[],
   decisions: [
-    { method: "GET", path: "/v1/models?type=decision", title: "Discover decision models", description: "Lists Jev decision models available to the configured TypeSafe account, and the OpenRouter decision models this key may use.", auth: "client", scope: "decisions" },
+    { method: "GET", path: "/v1/models?type=decision", title: "Discover decision models", description: "Lists Jev decision models available to the configured TypeSafe account, the OpenRouter decision models, fr-decider, and the chat models that can answer decisions.", auth: "client", scope: "decisions" },
     { method: "GET", path: "/v1/systemone/models", title: "Native Jev models", description: "Returns TypeSafe’s native model discovery response.", auth: "client", scope: "decisions" },
-    { method: "POST", path: "/v1/decisions", title: "OpenAI Decisions adapter", description: "Maps OpenAI decision questions and evidence to Jev System One, or to OpenRouter's Decisions API for perplexity/pplx-decider-v1.3:free and perplexity/pplx-decider-flash-v1.3:free. Typed answers and fractional scores are preserved.", auth: "client", scope: "decisions" },
+    { method: "POST", path: "/v1/decisions", title: "OpenAI Decisions adapter", description: "Maps OpenAI decision questions and evidence to Jev System One, to OpenRouter's Decisions API for perplexity/pplx-decider-v1.3:free and perplexity/pplx-decider-flash-v1.3:free, or to a free chat model with a strict answer schema for fr-decider and the chat decider models (at most 40 questions). Typed answers and fractional scores are preserved.", auth: "client", scope: "decisions" },
     { method: "POST", path: "/v1/systemone", title: "Native System One", description: "Passes the native TypeSafe state and named questions contract through FreeRouter.", auth: "client", scope: "decisions" },
   ] satisfies EndpointDoc[],
   embeddings: [

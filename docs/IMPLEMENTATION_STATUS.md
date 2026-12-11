@@ -103,6 +103,12 @@ The owner chose to hide providers and models that cannot serve a free call, inst
 
 Settings → Hidden from the dashboard shows the current list, where each half comes from, and any ID the variables name that matches nothing. Setting a variable to `none` shows everything in that half; removing it restores the defaults.
 
+### Humanizer and chat decision models (12 December 2026)
+
+- `POST /v1/humanizer` added: chat with the humanizer system prompt (adapted from blader/humanizer v4.0.0, MIT), `respond` and `rewrite` modes, optional voice sample, and `fr-humanizer` over the eligible models. Unit and route tests pass; live evidence is recorded below once measured in production.
+- `/v1/decisions` re-checked: OpenRouter's Decisions API serves only `perplexity/pplx-decider-v1.3:free` and its flash variant (10 other slugs return "does not exist"), and OpenRouter's model list has no other free decider. Decisions now also run on ready chat models that passed the strict schema probe, through `fr-decider` or a named model.
+- Fixed in passing: the decision Playground fetched its model list from a path that did not exist, so it only ever offered Jev; the Endpoint page's decision examples used `options`/`label`, which the route rejects, instead of `choices`/`description`.
+
 ## Immediate release blockers
 
 1. Add complete field validation and per-profile parameter translation, including Ajv-backed strict JSON Schema validation before output release.

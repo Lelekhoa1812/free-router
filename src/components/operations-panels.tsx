@@ -6,6 +6,7 @@ import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PlaygroundHeader, ServiceInspector, formatDuration, useRunClock, useServiceModels, type ServiceRun } from "@/components/playground-kit";
 import { SearchLab } from "@/components/search-lab";
+import { HumanizerLab } from "@/components/humanizer-lab";
 import { buildDecisionPlaygroundBody, buildDocumentPlaygroundForm, buildEmbeddingPlaygroundBody, buildEmbeddingPlaygroundInput, buildExtractPlaygroundBody, buildModerationPlaygroundBody, buildOcrPlaygroundForm, buildRerankPlaygroundBody, buildSpeechPlaygroundBody, buildTranscriptionPlaygroundForm, buildTranslationPlaygroundBody, splitPlaygroundDocuments, type PlaygroundQuestionType, type PlaygroundServiceModel, type SpeechPlaygroundFormat } from "@/lib/playground";
 
 const MB = 1_000_000;
@@ -126,14 +127,15 @@ export function StoragePanel() {
 type PlaygroundProps = { models: any[]; onDone: (id: string) => void };
 type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: string; attempts?: number; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; finishReason?: string };
 
-type PlaygroundMode = "chat" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
+type PlaygroundMode = "chat" | "humanizer" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
 
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
   return <div className="playground-workbench">
     <div className="playground-modebar" role="tablist" aria-label="Playground endpoint type">
       <button type="button" role="tab" id="play-tab-chat" aria-selected={mode === "chat"} aria-controls="play-panel" className={mode === "chat" ? "active" : ""} onClick={() => setMode("chat")}><Code2 size={14} /> Chat & Responses <span>LLM</span></button>
-      <button type="button" role="tab" id="play-tab-decisions" aria-selected={mode === "decisions"} aria-controls="play-panel" className={mode === "decisions" ? "active" : ""} onClick={() => setMode("decisions")}><Sparkles size={14} /> Decisions <span>Jev</span></button>
+      <button type="button" role="tab" id="play-tab-humanizer" aria-selected={mode === "humanizer"} aria-controls="play-panel" className={mode === "humanizer" ? "active" : ""} onClick={() => setMode("humanizer")}><Sparkles size={14} /> Humanizer <span>Prose</span></button>
+      <button type="button" role="tab" id="play-tab-decisions" aria-selected={mode === "decisions"} aria-controls="play-panel" className={mode === "decisions" ? "active" : ""} onClick={() => setMode("decisions")}><Sparkles size={14} /> Decisions <span>Jev + chat</span></button>
       <button type="button" role="tab" id="play-tab-embeddings" aria-selected={mode === "embeddings"} aria-controls="play-panel" className={mode === "embeddings" ? "active" : ""} onClick={() => setMode("embeddings")}><Layers3 size={14} /> Embeddings <span>Vectors</span></button>
       <button type="button" role="tab" id="play-tab-rerank" aria-selected={mode === "rerank"} aria-controls="play-panel" className={mode === "rerank" ? "active" : ""} onClick={() => setMode("rerank")}><ArrowDownUp size={14} /> Rerank <span>Retrieval</span></button>
       <button type="button" role="tab" id="play-tab-documents" aria-selected={mode === "documents"} aria-controls="play-panel" className={mode === "documents" ? "active" : ""} onClick={() => setMode("documents")}><FileText size={14} /> Documents <span>Parse</span></button>
@@ -146,7 +148,7 @@ export function Playground({ models, onDone }: PlaygroundProps) {
       <button type="button" role="tab" id="play-tab-search" aria-selected={mode === "search"} aria-controls="play-panel" className={mode === "search" ? "active" : ""} onClick={() => setMode("search")}><Search size={14} /> Search <span>Web</span></button>
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
-      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : mode === "translation" ? <TranslationPlayground onDone={onDone} /> : mode === "search" ? <SearchLab models={models} onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
+      {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "humanizer" ? <HumanizerLab onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : mode === "translation" ? <TranslationPlayground onDone={onDone} /> : mode === "search" ? <SearchLab models={models} onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
     </div>
   </div>;
 }
@@ -239,10 +241,11 @@ function ChatPlayground({ models, onDone }: PlaygroundProps) {
 }
 
 function DecisionPlayground({ onDone }: { onDone: (id: string) => void }) {
-  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/decision/models", [{ id: "jev/jev-latest", name: "Jev Latest" }, { id: "jev/jev-preview", name: "Jev Preview" }]);
+  const { models, loading, error: modelsError } = useServiceModels("/api/admin/playground/decision", [{ id: "jev/jev-latest", name: "Jev Latest" }, { id: "jev/jev-preview", name: "Jev Preview" }]);
   const [protocol, setProtocol] = useState<"decisions" | "systemone">("decisions");
   const [model, setModel] = useState("jev/jev-latest");
-  const openRouterSelected = models.find((item) => item.id === model)?.provider === "openrouter";
+  const selectedProvider = (models.find((item) => item.id === model) as { provider?: string } | undefined)?.provider;
+  const openRouterSelected = Boolean(selectedProvider && selectedProvider !== "jev");
   const [evidence, setEvidence] = useState("A user reports that the production checkout flow returns a 500 error after payment. They need an urgent fix before today's release.");
   const [question, setQuestion] = useState("Should this be prioritized for an immediate hotfix?");
   const [questionType, setQuestionType] = useState<PlaygroundQuestionType>("predicate");
@@ -280,7 +283,8 @@ function DecisionPlayground({ onDone }: { onDone: (id: string) => void }) {
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error?.message || `Decision request failed (${response.status})`);
       const durationMs = Date.now() - started;
-      const runData: ServiceRun = { ...result, durationMs, model: result?.model || model, provider: "Jev" };
+      const selected = models.find((item) => item.id === model) as { provider?: string } | undefined;
+      const runData: ServiceRun = { ...result, durationMs, model: response.headers.get("x-freerouter-resolved-model") || result?.model || model, provider: selected?.provider === "openrouter" ? "OpenRouter" : selected?.provider && selected.provider !== "jev" ? `Chat · ${selected.provider}` : "Jev" };
       setMetrics(runData); setRawOutput(JSON.stringify(result, null, 2)); setPhase("Decision completed");
       onDone(result?.request_id || result?.requestId || "decision-playground");
     } catch (cause) {
@@ -303,7 +307,7 @@ function DecisionPlayground({ onDone }: { onDone: (id: string) => void }) {
       <label className="play-control prompt-control">Question instructions<textarea className="field decision-question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Write a decision question…" disabled={busy || advanced} /></label>
       {!advanced && questionType !== "predicate" && <label className="play-control prompt-control">{questionType === "choice" ? "Options" : "Ordered score levels"}<textarea className="field decision-options" value={optionsText} onChange={(event) => setOptionsText(event.target.value)} placeholder={questionType === "choice" ? "Defer\nPrioritize" : "Low\nMedium\nHigh"} disabled={busy} /><span className="embedding-input-hint">Enter one {questionType === "choice" ? "option" : "level"} per line · {options.length} currently configured</span></label>}
       {advanced && <label className="play-control prompt-control">Raw request body<textarea className="field playground-json-editor" value={jsonBody} onChange={(event) => setJsonBody(event.target.value)} spellCheck={false} disabled={busy} /></label>}
-      <div className="play-submit-row"><p><ShieldCheck size={14} /> Uses the existing Jev account credits. No streaming is available on these decision contracts.<small>{modelsError ? `Model discovery unavailable · ${modelsError}` : `${models.length} decision model${models.length === 1 ? "" : "s"} discovered`} · {endpointPath}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel decision</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!evidence.trim() || !question.trim()}><Sparkles size={15} /> Run decision</button>}</div>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> {selectedProvider === "jev" || !selectedProvider ? "Uses the existing Jev account credits." : selectedProvider === "openrouter" ? "Uses the OpenRouter free decider." : "Runs on free chat models with a strict answer schema."} Decisions do not stream.<small>{modelsError ? `Model discovery unavailable · ${modelsError}` : `${models.length} decision model${models.length === 1 ? "" : "s"} discovered`} · {endpointPath}</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Cancel decision</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!evidence.trim() || !question.trim()}><Sparkles size={15} /> Run decision</button>}</div>
       <div className="playground-advanced-row"><button type="button" className="text-button" aria-expanded={advanced} onClick={() => { if (!advanced) setJsonBody(jsonValue); setAdvanced(!advanced); }}>{advanced ? "Use guided fields" : "Edit raw JSON"}</button><span>{busy ? `Running · ${formatDuration(elapsed)}` : "Evidence is sent only when you run this test."}</span></div>
       {error && <div className="play-error" role="alert">{error}</div>}
     </section>

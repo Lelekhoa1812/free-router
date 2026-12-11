@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
 import { authenticateClient, consumeInternalClient } from "@/lib/auth/client";
 import { ALIASES, MODEL_BY_ID, type ModelProfile } from "@/lib/models/catalog";
+import { INTERNAL_ALIASES } from "@/lib/models/internal-aliases";
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { buildProviderChatBody, ProviderRequestError, translateChatRequest, upstreamChat, type CanonicalChat } from "@/lib/providers/openai";
 import { checkAdmission, releaseAdmission } from "@/lib/redis";
@@ -24,7 +25,7 @@ export const maxDuration = 300;
 const MAX_UPSTREAM_ATTEMPTS = 12;
 const NON_STREAM_BUDGET_MS = 250_000;
 const ajv=new Ajv({allErrors:true,strict:false,allowUnionTypes:true});
-function resolveCandidates(id: string, category="code"): ModelProfile[] { const alias=id==="fr-auto"?`fr-${category}`:id;const ids = ALIASES[alias] || [id]; return ids.map(x => MODEL_BY_ID.get(x)).filter((x): x is ModelProfile => Boolean(x && x.status === "ready" && x.text === "passed")); }
+function resolveCandidates(id: string, category="code", internalAliases?: Record<string,string[]>): ModelProfile[] { const alias=id==="fr-auto"?`fr-${category}`:id;const ids = ALIASES[alias] || internalAliases?.[alias] || [id]; return ids.map(x => MODEL_BY_ID.get(x)).filter((x): x is ModelProfile => Boolean(x && x.status === "ready" && x.text === "passed")); }
 async function classifyAuto(body:CanonicalChat,keyId:string,allowed:boolean) {
   const fallback=body.messages.some((m:any)=>Array.isArray(m?.content)&&m.content.some((p:any)=>p?.type==="image_url"))?"vision":body.reasoning_effort==="high"?"quality":body.reasoning_effort==="low"||body.reasoning_effort==="minimal"?"fast":"code";
   if(!allowed)return fallback;
@@ -269,7 +270,7 @@ export async function POST(request: Request) {
   const internalClient = consumeInternalClient(request);
   const auth = internalClient ? { key: internalClient } : await authenticateClient(request, "chat", input.model);
   if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key" : "API key cannot access this request", String(auth.error), rid);
-  const alias = input.model.startsWith("fr-"); const category=input.model==="fr-auto"?await classifyAuto(input,String(auth.key._id),auth.key.allowJevRouting!==false):"code"; const declared = resolveCandidates(input.model,category); const candidates = declared.filter(p => supportsRequest(p,input));
+  const alias = input.model.startsWith("fr-"); const category=input.model==="fr-auto"?await classifyAuto(input,String(auth.key._id),auth.key.allowJevRouting!==false):"code"; const declared = resolveCandidates(input.model,category,internalClient?INTERNAL_ALIASES:undefined); const candidates = declared.filter(p => supportsRequest(p,input));
   if (!candidates.length) return declared.length ? jsonError(400, "The selected model does not support one or more requested capabilities", "unsupported_capability", rid) : jsonError(404, "Unknown or unavailable model", "model_not_found", rid);
   for (const profile of candidates) {
     try { buildProviderChatBody(profile, input); }

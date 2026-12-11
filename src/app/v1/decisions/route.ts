@@ -5,6 +5,8 @@ import { callSystemOne, decisionToSystemOne, mapUpstreamError, systemOneToDecisi
 import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision-routing";
 import { readJson, jsonError } from "@/lib/http";
 import { useDailyBudget } from "@/lib/redis";
+import { isChatDecisionModel, runChatDecision } from "@/lib/decisions/chat-decision";
+import { chatDecisionCaller } from "@/lib/internal-chat";
 
 export const runtime = "nodejs";
 
@@ -43,6 +45,16 @@ export async function POST(request: Request) {
 
   if (isOpenRouterDecisionModel(body?.model)) {
     return runOpenRouterDecision({ requestId: `fr_${randomUUID()}`, clientId: auth.key._id.toString(), body });
+  }
+
+  if (isChatDecisionModel(body?.model)) {
+    if (auth.key.models && !auth.key.models.includes("*") && !auth.key.models.includes(body.model)) return jsonError(403, "API key cannot access this request", "model_forbidden");
+    const origin = new URL(request.url).origin;
+    return runChatDecision({
+      requestId: `fr_${randomUUID()}`,
+      body,
+      call: chatDecisionCaller(origin, auth.key, request.signal),
+    });
   }
 
   let wire: unknown;
