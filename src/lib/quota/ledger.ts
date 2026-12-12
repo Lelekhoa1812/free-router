@@ -52,48 +52,61 @@ export interface QuotaSnapshot {
   resetAt: string | null;
 }
 
+// Upstash bills every command a script runs plus the EVAL itself. Both scripts
+// increment first and roll back on the rare refusal, instead of reading all
+// four counters and then writing them, and set a TTL only on a counter the
+// increment just created (each key name already carries its minute or day).
 const RESERVE_SCRIPT = `
-local dayReq=tonumber(redis.call('GET',KEYS[1]) or '0')
-local minReq=tonumber(redis.call('GET',KEYS[2]) or '0')
-local dayTok=tonumber(redis.call('GET',KEYS[3]) or '0')
-local minTok=tonumber(redis.call('GET',KEYS[4]) or '0')
 local rpm=tonumber(ARGV[1])
 local rpd=tonumber(ARGV[2])
 local tpm=tonumber(ARGV[3])
 local tpd=tonumber(ARGV[4])
 local est=tonumber(ARGV[5])
 local enforce=tonumber(ARGV[6])
+local function bump(i,by,ttl)
+  local n=tonumber(redis.call('INCRBY',KEYS[i],by))
+  if n==by then redis.call('EXPIRE',KEYS[i],ttl) end
+  return n
+end
+local dayReq=bump(1,1,ARGV[9])
+local minReq=bump(2,1,ARGV[10])
+local dayTok=0
+local minTok=0
+if est>0 then
+  dayTok=bump(3,est,ARGV[9])
+  minTok=bump(4,est,ARGV[10])
+else
+  local cur=redis.call('MGET',KEYS[3],KEYS[4])
+  dayTok=tonumber(cur[1] or '0')
+  minTok=tonumber(cur[2] or '0')
+end
 local code=''
-if rpm>0 and minReq>=rpm then code='request_minute'
-elseif rpd>0 and dayReq>=rpd then code='request_day'
-elseif tpm>0 and minTok+est>tpm then code='token_minute'
-elseif tpd>0 and dayTok+est>tpd then code='token_day'
+if rpm>0 and minReq>rpm then code='request_minute'
+elseif rpd>0 and dayReq>rpd then code='request_day'
+elseif tpm>0 and minTok>tpm then code='token_minute'
+elseif tpd>0 and dayTok>tpd then code='token_day'
 end
 local retry='0'
 if code~='' then
   retry=ARGV[7]
   if code=='request_day' or code=='token_day' then retry=ARGV[8] end
 end
-if code~='' and enforce==1 then return {0,code,retry,dayReq,dayTok} end
-redis.call('INCR',KEYS[1])
-redis.call('INCR',KEYS[2])
-if est>0 then redis.call('INCRBY',KEYS[3],est); redis.call('INCRBY',KEYS[4],est) end
-redis.call('EXPIRE',KEYS[1],ARGV[9])
-redis.call('EXPIRE',KEYS[2],ARGV[10])
-redis.call('EXPIRE',KEYS[3],ARGV[9])
-redis.call('EXPIRE',KEYS[4],ARGV[10])
-return {1,code,retry,dayReq+1,dayTok+est}
+if code~='' and enforce==1 then
+  redis.call('DECR',KEYS[1])
+  redis.call('DECR',KEYS[2])
+  if est>0 then redis.call('DECRBY',KEYS[3],est); redis.call('DECRBY',KEYS[4],est) end
+  return {0,code,retry,dayReq-1,dayTok-est}
+end
+return {1,code,retry,dayReq,dayTok}
 `;
 
 const SETTLE_SCRIPT = `
 if not redis.call('SET',KEYS[5],'1','NX','EX',ARGV[3]) then return 0 end
 local delta=tonumber(ARGV[1])
-if delta~=0 then
-  for i=3,4 do
-    local n=tonumber(redis.call('INCRBY',KEYS[i],delta) or '0')
-    if n<0 then redis.call('SET',KEYS[i],0) end
-    redis.call('EXPIRE',KEYS[i],ARGV[4])
-  end
+for i=3,4 do
+  local n=tonumber(redis.call('INCRBY',KEYS[i],delta))
+  if n==delta then redis.call('EXPIRE',KEYS[i],ARGV[4]) end
+  if n<0 then redis.call('INCRBY',KEYS[i],-n) end
 end
 return 1
 `;
@@ -245,6 +258,9 @@ export async function settleQuota(
       : settlement.outcome === "completed"
         ? 0
         : -reservation.estimate;
+  // Nothing to adjust: the reservation already matches, so skip the round trip
+  // (and its commands) entirely. Idempotency only matters for a nonzero delta.
+  if (delta === 0) return true;
   try {
     const result = await getRedis().eval(
       SETTLE_SCRIPT,

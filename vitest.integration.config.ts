@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/integration/*.test.ts"],
+    // The files share one Redis and flush it between tests.
+    fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },

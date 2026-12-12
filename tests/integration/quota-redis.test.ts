@@ -1,5 +1,6 @@
 import type { Redis } from "@upstash/redis";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +14,7 @@ import {
   type TwoInstanceResult,
 } from "./worker/protocol";
 
+const execFileAsync = promisify(execFile);
 const profile = MODEL_BY_ID.get("google/gemini-3.6-flash")!;
 const fixedNow = new Date("2026-11-03T12:00:00.000Z");
 const envKeys = [
@@ -202,6 +204,45 @@ describe("quota ledger against real Redis", () => {
     expect(after.used.requestsDay).toBe(1);
     expect(after.used.requestsMinute).toBe(1);
     await expect(ledger.settleQuota(reservation, { outcome: "failed" })).resolves.toBe(false);
+  }, 30_000);
+
+  it("rolls a refused reservation back and keeps every counter's expiry", async () => {
+    setConfig({ rpm: 2, rpd: 100, tpm: 1_000, tpd: 10_000 });
+    expect((await reserve(100)).allowed).toBe(true);
+    const second = await reserve(100);
+    expect(second.allowed).toBe(true);
+    const refused = await reserve(100);
+    expect(refused.allowed).toBe(false);
+    expect(refused.reason).toBe("request_minute");
+    const after = await snapshot(second.reservation!.target);
+    expect(after.used.requestsMinute).toBe(2);
+    expect(after.used.tokensMinute).toBe(200);
+    // Settling below zero clamps to zero and keeps the key's expiry.
+    await ledger.settleQuota(second.reservation!, { outcome: "failed", usage: { total: 0 } });
+    await ledger.settleQuota({ ...second.reservation!, id: "other" }, { outcome: "failed", usage: { total: 0 } });
+    await ledger.settleQuota({ ...second.reservation!, id: "third" }, { outcome: "failed", usage: { total: 0 } });
+    expect((await snapshot(second.reservation!.target)).used.tokensMinute).toBe(0);
+    for (const key of second.reservation!.keys) expect(await redis!.ttl(key)).toBeGreaterThan(0);
+  }, 30_000);
+
+  it("spends at most 6 commands to reserve and 5 to settle", async () => {
+    setConfig({ rpm: 50, rpd: 100, tpm: 100_000, tpd: 1_000_000 });
+    await reserve(100);
+    const cli = (...args: string[]) => execFileAsync("redis-cli", ["-p", String(fixture!.redisPort), ...args]).then((r) => r.stdout);
+    const count = async (work: () => Promise<unknown>) => {
+      await cli("CONFIG", "RESETSTAT");
+      await work();
+      let total = 0;
+      for (const m of (await cli("INFO", "commandstats")).matchAll(/cmdstat_([a-z|]+):calls=(\d+)/g)) {
+        if (!["eval", "evalsha", "config|resetstat", "info", "hello"].includes(m[1])) total += Number(m[2]);
+      }
+      return total;
+    };
+    let reservation: Awaited<ReturnType<typeof reserve>>["reservation"];
+    // Steady state: the counters already exist, so no EXPIRE.
+    expect(await count(async () => { reservation = (await reserve(100)).reservation; })).toBe(4);
+    expect(await count(() => ledger.settleQuota(reservation, { outcome: "completed", usage: { total: 80 } }))).toBe(3);
+    expect(await count(() => ledger.settleQuota(reservation, { outcome: "completed", usage: { total: 100 } }))).toBe(0);
   }, 30_000);
 
   it("shares one request and token window across two worker processes", async () => {

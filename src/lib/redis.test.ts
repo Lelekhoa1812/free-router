@@ -63,13 +63,16 @@ describe("admission limits", () => {
   });
 
   it("passes every rate and concurrency limit to the script in key order", async () => {
-    await checkAdmission(scopes, "lease-1", { providerPerMinute: 20, bindingPerMinute: 20, providerConcurrency: 4 });
+    const now = Date.UTC(2026, 11, 12, 1, 0, 45);
+    const minute = Math.floor(now / 60_000);
+    await checkAdmission(scopes, "lease-1", { providerPerMinute: 20, bindingPerMinute: 20, providerConcurrency: 4 }, now, false);
     const [, keys, args] = mocks.eval.mock.calls[0];
     expect(keys).toEqual([
-      "fr:v1:rate:global", "fr:v1:rate:client:k1", "fr:v1:rate:provider:jina:account:keyless", "fr:v1:rate:binding:jina/reader:keyless",
+      `fr:v1:rate:global:${minute}`, `fr:v1:rate:client:k1:${minute}`, `fr:v1:rate:provider:jina:account:keyless:${minute}`, `fr:v1:rate:binding:jina/reader:keyless:${minute}`,
       "fr:v1:leases:global", "fr:v1:leases:client:k1", "fr:v1:leases:provider:jina:account:keyless",
     ]);
-    expect(args.slice(2)).toEqual(["4", "60", "30", "20", "20", "8", "3", "4"]);
+    // rate key count, seconds left in the minute, no lease sweep, then the limits.
+    expect(args.slice(2)).toEqual(["4", "15", "0", "60", "30", "20", "20", "8", "3", "4"]);
   });
 });
 

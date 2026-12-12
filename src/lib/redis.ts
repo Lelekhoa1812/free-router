@@ -19,17 +19,41 @@ export function admissionLimits(scopes:string[], limits:AdmissionLimits={}) {
   const concurrency=coordinationKeys(scopes).map(k=>k==="fr:v1:leases:global"?8:k.startsWith("fr:v1:leases:client:")?3:(limits.providerConcurrency??1));
   return {rate,concurrency};
 }
-export async function checkAdmission(scopes: string[], leaseId: string, limits: AdmissionLimits = {}) {
-  const redis=getRedis();const rateKeys=scopes.map(s=>`fr:v1:rate:${s}`);const leaseKeys=coordinationKeys(scopes);const keys=[...rateKeys,...leaseKeys];
-  const script=`
-local now=tonumber(ARGV[1]);local lease=ARGV[2];local rn=tonumber(ARGV[3])
-for i=1,rn do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now-60000);if redis.call('ZCARD',KEYS[i])>=tonumber(ARGV[i+3]) then return {0,60} end end
-for i=rn+1,#KEYS do redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now);if redis.call('ZCARD',KEYS[i])>=tonumber(ARGV[i+3]) then return {0,2} end end
-for i=1,rn do redis.call('ZADD',KEYS[i],now,lease);redis.call('EXPIRE',KEYS[i],120) end
+/**
+ * Upstash bills every command a script runs, plus the EVAL itself, so this
+ * script is written for command count. The minute windows are fixed-window
+ * counters (one INCR each, an EXPIRE only when the minute's key is new) rather
+ * than sorted sets, which cost four commands per scope. Concurrency leases stay
+ * sorted sets scored by expiry; ZCOUNT ignores expired leases, so the cleanup
+ * ZREMRANGEBYSCORE runs only on a sampled share of calls.
+ */
+const ADMISSION_SCRIPT = `
+local now=tonumber(ARGV[1]);local lease=ARGV[2];local rn=tonumber(ARGV[3]);local wait=tonumber(ARGV[4]);local sweep=ARGV[5]=='1'
+for i=rn+1,#KEYS do
+  if sweep then redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now) end
+  if redis.call('ZCOUNT',KEYS[i],now,'+inf')>=tonumber(ARGV[i+5]) then return {0,2} end
+end
+for i=1,rn do
+  local n=redis.call('INCR',KEYS[i])
+  if n==1 then redis.call('EXPIRE',KEYS[i],120) end
+  if n>tonumber(ARGV[i+5]) then
+    for j=1,i do redis.call('DECR',KEYS[j]) end
+    return {0,wait}
+  end
+end
 for i=rn+1,#KEYS do redis.call('ZADD',KEYS[i],now+330000,lease);redis.call('EXPIRE',KEYS[i],360) end
 return {1,0}`;
+/** One in this many admissions also sweeps expired leases out of the lease sets. */
+const LEASE_SWEEP_ONE_IN = 50;
+export function rateWindowKeys(scopes:string[], now=Date.now()) {
+  const minute=Math.floor(now/60_000);
+  return scopes.map(s=>`fr:v1:rate:${s}:${minute}`);
+}
+export async function checkAdmission(scopes: string[], leaseId: string, limits: AdmissionLimits = {}, now = Date.now(), sweep = Math.random() < 1 / LEASE_SWEEP_ONE_IN) {
+  const redis=getRedis();const rateKeys=rateWindowKeys(scopes,now);const leaseKeys=coordinationKeys(scopes);const keys=[...rateKeys,...leaseKeys];
   const {rate,concurrency}=admissionLimits(scopes,limits);
-  const result=await redis.eval(script,keys,[String(Date.now()),leaseId,String(rateKeys.length),...rate.map(String),...concurrency.map(String)]) as number[];
+  const wait=Math.max(1,Math.ceil((60_000-(now%60_000))/1000));
+  const result=await redis.eval(ADMISSION_SCRIPT,keys,[String(now),leaseId,String(rateKeys.length),String(wait),sweep?"1":"0",...rate.map(String),...concurrency.map(String)]) as number[];
   return {allowed:Number(result[0])===1,retryAfter:Number(result[1]||1)};
 }
 /** Claims a per-key spacing window. Returns 0 when the caller may go now, or the milliseconds to wait. */

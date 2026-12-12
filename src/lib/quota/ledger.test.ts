@@ -96,7 +96,15 @@ describe("quota ledger", () => {
   it("treats a duplicate settlement as a no-op", async () => {
     redis.eval.mockResolvedValueOnce([1, "", 0, 1, 100]).mockResolvedValueOnce(0);
     const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:7" });
-    await expect(settleQuota(result.reservation, { outcome: "completed" })).resolves.toBe(false);
+    await expect(settleQuota(result.reservation, { outcome: "failed" })).resolves.toBe(false);
+  });
+
+  it("skips Redis when the actual usage matches the reservation", async () => {
+    redis.eval.mockResolvedValueOnce([1, "", 0, 1, 100]);
+    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:8" });
+    await expect(settleQuota(result.reservation, { outcome: "completed" })).resolves.toBe(true);
+    await expect(settleQuota(result.reservation, { outcome: "completed", usage: { total: 100 } })).resolves.toBe(true);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
   });
 
   it("reads remaining headroom and reset time", async () => {

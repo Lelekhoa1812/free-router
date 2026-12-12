@@ -71,6 +71,14 @@ Last reviewed: 9 December 2026.
 - Load: the admin overview showed 4,804 gateway requests in 24 hours. Each attempt uses about 7 commands (admission script, quota reserve, lease release, quota settle, cursor), and fallback chains repeat that per attempt. `releaseAdmission` now frees all leases in one script, saving two commands per attempt. At this volume the monthly allowance still runs out before the month ends, so capacity needs a decision (upgrade, a second database, or fewer commands per request).
 - Resolved the same day: production now uses a new free Upstash database (set in Vercel as secrets). Readiness reports `ready`, and chat answered on the first attempt in 1.4 s.
 
+## Redis command budget (2026-12-12)
+
+- The 11 December estimate of about 7 commands per attempt was wrong. Upstash bills the EVAL plus every `redis.call` inside a script, so a chat attempt cost about 53 commands: admission 29 (four sorted-set operations on each of 7 keys), quota reserve 13, settle 7, release 4.
+- Cause of the second cap (database created 11 December): the `Fretboard` client key, created the same day, sent about 7,000 requests (chat, Exa search, Jina extract, roughly 12 a minute) in about 11 hours until the cap at about 12:37 UTC. Since then it retries 3 calls every 11 minutes, all failing. The free plan allows 500,000 commands a month.
+- Reduction (this change), measured on Redis 7.2.5 by `tests/integration/admission-redis.test.ts` and `quota-redis.test.ts`: admission 13 commands (fixed one-minute counters instead of sorted-set windows; `ZCOUNT` ignores expired leases, which a sampled 1-in-50 sweep removes), release 3, quota reserve 4 (increment first, roll back on refusal, `EXPIRE` only on a new counter), settle 3, or 0 when usage matches the reservation. About 23 per attempt plus one EVAL per script, down from about 53.
+- Behaviour change: minute rate limits are now fixed windows, so up to twice a limit can pass across a minute boundary.
+- Still open: at the 11 December volume even 23 commands a request is about 5 million a month, ten times the free allowance. Capacity needs an owner decision.
+
 ## Playground research: evaluation (2026-12-11)
 
 - Production, before the Redis outage: EU AI Act (standard depth, Exa and Tavily) took 187 s with 3 rounds. The third round ran the reviewer's gap queries. 12 pages read, 0 citations to unknown sources, 17 sources cited, 9 of them with notes, no degraded states. The reviewer answered on the third model in its chain.
