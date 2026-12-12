@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { decisionToSystemOne, callSystemOne, systemOneToDecision } from "@/lib/jev";
 import { env } from "@/lib/env";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
-import { useDailyBudget } from "@/lib/redis";
+import { useDailyBudget } from "@/lib/coordination";
 import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision-routing";
 import { OPENROUTER_DECISION_MODELS } from "@/lib/models/decision-catalog";
 import { randomUUID } from "node:crypto";

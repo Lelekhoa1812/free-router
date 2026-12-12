@@ -3,7 +3,7 @@ import { jsonError } from "@/lib/http";
 import type { ModelProfile } from "@/lib/models/catalog";
 import { getProviderCredentials, type ProviderCredential } from "@/lib/providers/credentials";
 import { RetrievalProviderError, RetrievalRequestError, type RetrievalCredential } from "@/lib/providers/nvidia-retrieval";
-import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
+import { checkAdmission, getKv, releaseAdmission } from "@/lib/coordination";
 import { reserveQuota, settleQuota, type QuotaReservation, type SettlementOutcome } from "@/lib/quota/ledger";
 import { tokenCounts, type TokenCounts } from "@/lib/usage/tokens";
 
@@ -58,7 +58,7 @@ function rotate<T>(items: T[], cursor: number): T[] {
 
 async function nextCursor(modelId: string) {
   try {
-    return Number(await getRedis().incr(`fr:v1:retrieval:cursor:${modelId}`));
+    return Number(await getKv().incr(`fr:v1:retrieval:cursor:${modelId}`));
   } catch {
     return Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
   }

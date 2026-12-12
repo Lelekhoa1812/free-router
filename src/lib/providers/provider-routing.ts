@@ -2,7 +2,7 @@ import { getDb } from "@/lib/db";
 import { jsonError } from "@/lib/http";
 import { getProviderCredentials, type ProviderCredential } from "@/lib/providers/credentials";
 import { AudioProviderError } from "@/lib/providers/errors";
-import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
+import { checkAdmission, getKv, releaseAdmission } from "@/lib/coordination";
 
 export const PROVIDER_MAX_ATTEMPTS = 9;
 export const PROVIDER_ATTEMPT_MS = 280_000;
@@ -37,7 +37,7 @@ export function rotateFrom<T>(items: T[], cursor: number): T[] {
 
 export async function nextRotationCursor(modelId: string) {
   try {
-    return Number(await getRedis().incr(`fr:v1:audio:cursor:${modelId}`));
+    return Number(await getKv().incr(`fr:v1:audio:cursor:${modelId}`));
   } catch {
     return Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
   }

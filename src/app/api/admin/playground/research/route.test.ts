@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), runResearch: vi.fn(), gatewayResearchDeps: vi.fn(() => ({ marker: "deps" })), acquireLock: vi.fn(), releaseLock: vi.fn(), flagLockHolderToStop: vi.fn(), stopRequested: vi.fn(async () => false) }));
-vi.mock("@/lib/redis", () => ({ acquireLock: mocks.acquireLock, releaseLock: mocks.releaseLock, flagLockHolderToStop: mocks.flagLockHolderToStop, stopRequested: mocks.stopRequested }));
+vi.mock("@/lib/coordination", () => ({ acquireLock: mocks.acquireLock, releaseLock: mocks.releaseLock, flagLockHolderToStop: mocks.flagLockHolderToStop, stopRequested: mocks.stopRequested }));
 vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
 vi.mock("@/lib/research/agent", async () => ({ ...await vi.importActual<any>("@/lib/research/agent"), runResearch: mocks.runResearch }));
 vi.mock("@/lib/research/gateway-deps", () => ({ gatewayResearchDeps: mocks.gatewayResearchDeps }));

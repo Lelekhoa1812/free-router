@@ -2,7 +2,7 @@
 
 Last reviewed: 13 November 2026.
 
-FreeRouter keeps a local quota ledger in Upstash Redis. It estimates each request's token cost, reserves that estimate atomically, and settles the reservation from provider-reported usage when the response completes. The ledger is a gateway admission layer; it is not a live feed from Google, NVIDIA, OpenRouter, Matilda, ZenMux, OrcaRouter, Mistral, TokenHarbor, Groq, Novita, Hyperbolic, Inference.net, or Azure OpenAI.
+FreeRouter keeps a local quota ledger in the MongoDB `coordination` collection. It estimates each request's token cost, reserves that estimate atomically, and settles the reservation from provider-reported usage when the response completes. The ledger is a gateway admission layer; it is not a live feed from Google, NVIDIA, OpenRouter, Matilda, ZenMux, OrcaRouter, Mistral, TokenHarbor, Groq, Novita, Hyperbolic, Inference.net, or Azure OpenAI.
 
 ## Modes
 
@@ -104,22 +104,22 @@ These readings are dated public documentation, not a live balance. The Quota pag
 ## Accounting
 
 1. The gateway estimates prompt tokens from message text, image parts, tools, and message overhead. It reserves the smaller of the caller's requested output ceiling, the model's advertised maximum, and 8,192 tokens; the default reserve is 4,096.
-2. One Redis Lua script checks the per-minute and provider-local-day request windows plus the token windows. In enforce mode a failed check does not increment counters. In observe mode the attempt is recorded and allowed.
+2. Each request and token window is an atomic MongoDB counter that is incremented first and checked after. In enforce mode an increment over any limit is rolled back and the attempt refused, so a refused attempt leaves the counters as they were. In observe mode the attempt is recorded and allowed.
 3. The reservation is settled once per attempt. Provider-reported usage wins; otherwise the gateway estimates from visible content and tool-call arguments. A stream that fails or is cancelled before usable output releases its token reservation. A dispatched attempt remains counted in the request windows, because it may already have reached the provider.
 4. Retries and credential rotation create separate attempts. They therefore consume separate request-window entries, while the token reservation is reconciled per attempt.
-5. Redis keys contain only provider, group, public model ID, day or minute, and a settlement marker. Prompt content, client keys, and provider secrets are not stored in these keys.
+5. Counter IDs contain only provider, group, public model ID, day or minute, and a settlement marker. Prompt content, client keys, and provider secrets are not stored in these keys.
 
 The ledger is intentionally conservative when a process dies before settlement: the estimated tokens remain charged rather than undercounting usage.
 
 ## Verification
 
-`pnpm test:quota:redis` starts a temporary local `redis-server` and a small Upstash-compatible HTTP fixture, then runs the real reserve/settle Lua against concurrent requests. It covers request-window and token-window contention, idempotent duplicate settlement, failed-attempt release, and a race between two independent worker processes sharing one Redis window. Local runs need `redis-server` and `redis-cli` on `PATH`; set `QUOTA_REDIS_TEST_PORT` to use an existing Redis instead. The normal `pnpm test` excludes this suite, while CI runs it against a Redis 7.2.5 service container. It uses a temporary or isolated database and never points at the hosted Upstash instance.
+`pnpm test:coordination` runs `tests/integration/coordination-mongo.test.ts` against the MongoDB in `MONGO_TEST_URI`, in a throwaway database. It covers concurrent bursts against the request and token windows and the in-flight leases, refusal rollback, idempotent settlement, failed-attempt release, the zero clamp, expiry handled before the TTL monitor runs, pacing, locks and sign-in windows. The normal `pnpm test` excludes it; CI runs it against a MongoDB 8.0 service container. It never points at the hosted cluster.
 
 ## Admin visibility
 
 The dashboard **Quota** page reads `GET /api/admin/quota`. It requires an admin session and returns `Cache-Control: no-store`. It shows the current mode, per-provider groups, assigned slots, configured limits, live request/token counters, remaining headroom, reset time, and configuration warnings.
 
-Redis failure produces an explicit unavailable projection rather than invented zero usage. Limits remain visible, but counters and remaining values are marked unavailable.
+A coordination-store failure produces an explicit unavailable projection rather than invented zero usage. Limits remain visible, but counters and remaining values are marked unavailable.
 
 This first version is read-only. Policy editing remains an environment-variable operation.
 
@@ -130,14 +130,14 @@ This first version is read-only. Policy editing remains an environment-variable 
 | Local request or token window exhausted in enforce mode | HTTP 429, code `quota_exhausted`, bounded `Retry-After` |
 | Upstream provider returns 429 | Existing upstream classification, code `rate_limit_exceeded` where applicable |
 | Streaming request denied before dispatch | SSE error frame with code `quota_exhausted`; no successful `[DONE]` frame |
-| Observe mode with Redis unavailable | Request continues; admin projection marks counters unavailable |
-| Enforce mode with Redis unavailable or invalid config | Request is not dispatched; the gateway fails closed |
+| Observe mode with the coordination store unavailable | Request continues; admin projection marks counters unavailable |
+| Enforce mode with the coordination store unavailable or invalid config | Request is not dispatched; the gateway fails closed |
 
 ## Limitations
 
 - The ledger sees only traffic through this gateway. Calls made directly to a provider, or through another gateway, are invisible.
 - Provider quota APIs and billing consoles are not polled. Operator-declared limits must be reviewed when provider terms change.
-- There is no durable reservation journal or Redis epoch recovery yet. A Redis flush, eviction, or outage can undercount an enforcement window.
+- There is no durable reservation journal yet. Lost coordination documents or an outage can undercount an enforcement window.
 - Token estimates are approximate, especially for images, tools, and provider-specific reasoning tokens. Provider-reported usage is preferred whenever it is present.
 - Minute windows are fixed calendar-minute buckets, not a sliding 60-second window. A burst that straddles a minute boundary can briefly exceed the nominal per-minute limit. Keep enforced limits below the provider ceiling when boundary bursts matter.
 - A failed request still counts as an attempt in request windows after dispatch. This can be more conservative than a provider's own accounting.

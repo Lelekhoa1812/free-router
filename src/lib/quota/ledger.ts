@@ -1,6 +1,6 @@
 import type { ModelProfile, Provider } from "@/lib/models/catalog";
 import type { UpstreamVerdict } from "@/lib/failures";
-import { getRedis } from "@/lib/redis";
+import { adjustCounters, bumpCounters, markOnce, readCounters, unbumpCounters } from "@/lib/coordination";
 import { loadQuotaConfig, type QuotaConfig, type QuotaGroup, type QuotaLimit, type QuotaMode, type QuotaScope } from "./config";
 import { quotaPeriod, type QuotaPeriod } from "./period";
 
@@ -51,65 +51,6 @@ export interface QuotaSnapshot {
   };
   resetAt: string | null;
 }
-
-// Upstash bills every command a script runs plus the EVAL itself. Both scripts
-// increment first and roll back on the rare refusal, instead of reading all
-// four counters and then writing them, and set a TTL only on a counter the
-// increment just created (each key name already carries its minute or day).
-const RESERVE_SCRIPT = `
-local rpm=tonumber(ARGV[1])
-local rpd=tonumber(ARGV[2])
-local tpm=tonumber(ARGV[3])
-local tpd=tonumber(ARGV[4])
-local est=tonumber(ARGV[5])
-local enforce=tonumber(ARGV[6])
-local function bump(i,by,ttl)
-  local n=tonumber(redis.call('INCRBY',KEYS[i],by))
-  if n==by then redis.call('EXPIRE',KEYS[i],ttl) end
-  return n
-end
-local dayReq=bump(1,1,ARGV[9])
-local minReq=bump(2,1,ARGV[10])
-local dayTok=0
-local minTok=0
-if est>0 then
-  dayTok=bump(3,est,ARGV[9])
-  minTok=bump(4,est,ARGV[10])
-else
-  local cur=redis.call('MGET',KEYS[3],KEYS[4])
-  dayTok=tonumber(cur[1] or '0')
-  minTok=tonumber(cur[2] or '0')
-end
-local code=''
-if rpm>0 and minReq>rpm then code='request_minute'
-elseif rpd>0 and dayReq>rpd then code='request_day'
-elseif tpm>0 and minTok>tpm then code='token_minute'
-elseif tpd>0 and dayTok>tpd then code='token_day'
-end
-local retry='0'
-if code~='' then
-  retry=ARGV[7]
-  if code=='request_day' or code=='token_day' then retry=ARGV[8] end
-end
-if code~='' and enforce==1 then
-  redis.call('DECR',KEYS[1])
-  redis.call('DECR',KEYS[2])
-  if est>0 then redis.call('DECRBY',KEYS[3],est); redis.call('DECRBY',KEYS[4],est) end
-  return {0,code,retry,dayReq-1,dayTok-est}
-end
-return {1,code,retry,dayReq,dayTok}
-`;
-
-const SETTLE_SCRIPT = `
-if not redis.call('SET',KEYS[5],'1','NX','EX',ARGV[3]) then return 0 end
-local delta=tonumber(ARGV[1])
-for i=3,4 do
-  local n=tonumber(redis.call('INCRBY',KEYS[i],delta))
-  if n==delta then redis.call('EXPIRE',KEYS[i],ARGV[4]) end
-  if n<0 then redis.call('INCRBY',KEYS[i],-n) end
-end
-return 1
-`;
 
 function safe(value: string): string {
   return value.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 160);
@@ -209,25 +150,26 @@ export async function reserveQuota(input: {
   const estimate = integer(input.estimate);
   const keys = quotaKeys(target, period);
   try {
-    const result = (await getRedis().eval(
-      RESERVE_SCRIPT,
-      keys,
-      [
-        String(limitValue(target.limits.rpm)),
-        String(limitValue(target.limits.rpd)),
-        String(limitValue(target.limits.tpm)),
-        String(limitValue(target.limits.tpd)),
-        String(estimate),
-        mode === "enforce" ? "1" : "0",
-        String(period.minuteResetSeconds),
-        String(period.dayResetSeconds),
-        String(Math.max(3_600, period.dayResetSeconds + 3_600)),
-        "120",
-      ],
-    )) as Array<number | string>;
-    const allowed = Number(result[0]) === 1;
-    const reason = String(result[1] || "") || undefined;
-    const retryAfter = Number(result[2] || 0);
+    const enforce = mode === "enforce";
+    const dayMs = Math.max(3_600, period.dayResetSeconds + 3_600) * 1000;
+    const nowMs = (input.now ?? new Date()).getTime();
+    const items = [
+      { key: keys[0], by: 1, ttlMs: dayMs },
+      { key: keys[1], by: 1, ttlMs: 120_000 },
+      ...(estimate > 0 ? [{ key: keys[2], by: estimate, ttlMs: dayMs }, { key: keys[3], by: estimate, ttlMs: 120_000 }] : []),
+    ];
+    const bumped = await bumpCounters(items, nowMs);
+    const [dayReq, minReq] = bumped;
+    const [dayTok, minTok] = estimate > 0 ? bumped.slice(2) : await readCounters([keys[2], keys[3]], nowMs);
+    const over = (limit: number | undefined, value: number) => limitValue(limit) > 0 && value > limitValue(limit);
+    const reason = over(target.limits.rpm, minReq) ? "request_minute"
+      : over(target.limits.rpd, dayReq) ? "request_day"
+      : over(target.limits.tpm, minTok) ? "token_minute"
+      : over(target.limits.tpd, dayTok) ? "token_day"
+      : undefined;
+    const retryAfter = !reason ? 0 : reason.endsWith("_day") ? period.dayResetSeconds : period.minuteResetSeconds;
+    const allowed = !(reason && enforce);
+    if (!allowed) await unbumpCounters(items);
     return {
       allowed,
       ...(reason ? { reason } : {}),
@@ -236,7 +178,7 @@ export async function reserveQuota(input: {
     };
   } catch (error) {
     if (mode === "enforce") throw error;
-    // Observation must never take the gateway down when Redis is absent.
+    // Observation must never take the gateway down when the coordination store is unreachable.
     return { allowed: true, unavailable: true };
   }
 }
@@ -262,12 +204,9 @@ export async function settleQuota(
   // (and its commands) entirely. Idempotency only matters for a nonzero delta.
   if (delta === 0) return true;
   try {
-    const result = await getRedis().eval(
-      SETTLE_SCRIPT,
-      [...reservation.keys, `fr:v1:quota:settled:${safe(reservation.id)}`],
-      [String(delta), String(reservation.estimate), "3600", String(reservation.dayTtl)],
-    );
-    return Number(result) === 1;
+    if (!await markOnce(`fr:v1:quota:settled:${safe(reservation.id)}`, 3_600_000)) return false;
+    await adjustCounters([reservation.keys[2], reservation.keys[3]], delta, reservation.dayTtl * 1000);
+    return true;
   } catch {
     return false;
   }
@@ -277,7 +216,7 @@ export async function getQuotaSnapshot(target: QuotaTarget, now: Date = new Date
   const period = quotaPeriod(target.timeZone, now);
   const keys = quotaKeys(target, period);
   try {
-    const values = (await getRedis().mget(...keys)) as Array<number | string | null>;
+    const values = await readCounters(keys, now.getTime());
     const used = {
       requestsDay: Number(values[0] ?? 0),
       requestsMinute: Number(values[1] ?? 0),

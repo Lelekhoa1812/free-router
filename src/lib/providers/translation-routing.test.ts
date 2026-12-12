@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/providers/mymemory-translate", async () => ({ ...await vi.importActual<any>("@/lib/providers/mymemory-translate"), translateMyMemory: mocks.translateMyMemory }));
-vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getRedis: () => ({ ttl: mocks.ttl, set: mocks.set }) }));
+vi.mock("@/lib/coordination", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getKv: () => ({ ttl: mocks.ttl, set: mocks.set }) }));
 vi.mock("@/lib/quota/ledger", () => ({ reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }));
 vi.mock("@/lib/db", () => ({ getDb: async () => ({ collection: () => ({ insertOne: async (doc: any) => { mocks.inserts.push(doc); return {}; } }) }) }));
 

@@ -11,10 +11,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: mocks.getProviderCredentials }));
 vi.mock("@/lib/db", () => ({ getDb: mocks.getDb }));
-vi.mock("@/lib/redis", () => ({
+vi.mock("@/lib/coordination", () => ({
   checkAdmission: mocks.checkAdmission,
   releaseAdmission: mocks.releaseAdmission,
-  getRedis: () => ({ incr: mocks.cursor }),
+  getKv: () => ({ incr: mocks.cursor }),
 }));
 
 import { AudioProviderError } from "./fish-audio";

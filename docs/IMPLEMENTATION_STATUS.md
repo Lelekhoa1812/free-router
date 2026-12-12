@@ -8,7 +8,7 @@ Last reviewed: 9 December 2026.
 |---|---|---|
 | Next.js application, TypeScript, Vercel Node routes | Implemented | `src/app`, `vercel.json`, build check |
 | MongoDB only durable store | Implemented foundation | Mongo client pool and indexes exist; storage budget accounting and recovery remain |
-| Upstash atomic minute admission and expiring concurrency leases | Implemented foundation | Lua admission covers global/client/provider/model scopes; the quota ledger adds request/token windows and settlements. Redis epoch recovery and a durable reservation journal remain |
+| Atomic minute admission and expiring concurrency leases | Implemented foundation, on MongoDB since 12 December 2026 | Admission covers global/client/provider/model scopes; the quota ledger adds request/token windows and settlements. A durable reservation journal remains |
 | Quota-aware routing and admin visibility | Implemented foundation, observe by default | `src/lib/quota/*`; atomic reserve/settle for Chat and Playground, provider group/model scopes, per-minute and provider-local-day windows, `quota_exhausted` errors, and a read-only **Quota** dashboard. Unit tests cover config, DST resets, estimates, settlement, routing integration, and admin projection. Provider quota discovery, real Redis fault tests, and operator configuration UI remain |
 | Email-based dashboard access, Users page, signed cookie, failed-login throttle | Implemented and covered by mocked route/session tests | Shared six-digit code encrypted in MongoDB; sender mailbox bootstrap; deployed SMTP delivery confirmed |
 | Generated client keys, scope/model enforcement, revocation | Implemented foundation | `/api/admin/keys`; full limits/expiry/audit/cascade integration tests remain |
@@ -71,13 +71,15 @@ Last reviewed: 9 December 2026.
 - Load: the admin overview showed 4,804 gateway requests in 24 hours. Each attempt uses about 7 commands (admission script, quota reserve, lease release, quota settle, cursor), and fallback chains repeat that per attempt. `releaseAdmission` now frees all leases in one script, saving two commands per attempt. At this volume the monthly allowance still runs out before the month ends, so capacity needs a decision (upgrade, a second database, or fewer commands per request).
 - Resolved the same day: production now uses a new free Upstash database (set in Vercel as secrets). Readiness reports `ready`, and chat answered on the first attempt in 1.4 s.
 
-## Redis command budget (2026-12-12)
+## Redis command budget and move to MongoDB (2026-12-12)
 
 - The 11 December estimate of about 7 commands per attempt was wrong. Upstash bills the EVAL plus every `redis.call` inside a script, so a chat attempt cost about 53 commands: admission 29 (four sorted-set operations on each of 7 keys), quota reserve 13, settle 7, release 4.
 - Cause of the second cap (database created 11 December): the `Fretboard` client key, created the same day, sent about 7,000 requests (chat, Exa search, Jina extract, roughly 12 a minute) in about 11 hours until the cap at about 12:37 UTC. Since then it retries 3 calls every 11 minutes, all failing. The free plan allows 500,000 commands a month.
 - Reduction (this change), measured on Redis 7.2.5 by `tests/integration/admission-redis.test.ts` and `quota-redis.test.ts`: admission 13 commands (fixed one-minute counters instead of sorted-set windows; `ZCOUNT` ignores expired leases, which a sampled 1-in-50 sweep removes), release 3, quota reserve 4 (increment first, roll back on refusal, `EXPIRE` only on a new counter), settle 3, or 0 when usage matches the reservation. About 23 per attempt plus one EVAL per script, down from about 53.
 - Behaviour change: minute rate limits are now fixed windows, so up to twice a limit can pass across a minute boundary.
-- Still open: at the 11 December volume even 23 commands a request is about 5 million a month, ten times the free allowance. Capacity needs an owner decision.
+- Even 23 commands a request is about 5 million a month at the 11 December volume, ten times the free allowance. Owner decision (12 December): move coordination to MongoDB.
+- Moved (12 December): rate windows, leases, quota counters and settlement markers, pacing, locks, sign-in and code-send windows, Jev daily budgets, round-robin cursors and the classifier cache now live in the MongoDB `coordination` collection, with a TTL index on `expiresAt`. Reads treat a passed `expiresAt` as absent, because the TTL monitor runs only about once a minute. Leases are one document per scope, updated atomically by a pipeline that drops expired leases and adds the new one only if there is room. Windows increment first and roll back on refusal. Upstash, its environment variables and `@upstash/redis` are removed; readiness now checks MongoDB only. `pnpm test:coordination` (17 tests on MongoDB 8.0, five clean runs) covers concurrent bursts: exactly one of 12 admitted for one in-flight slot, exactly 5 of 12 for a 5-a-minute window, exactly 5 of 10 quota reservations.
+- Cost: each chat attempt now makes about 9 MongoDB round trips: 3 leases in sequence, 4 rate windows and 4 quota counters in parallel, a release, and a settlement. The free Atlas cluster limits throughput to about 100 operations a second, which fits the 11 December peak of about 12 requests a minute.
 
 ## Playground research: evaluation (2026-12-11)
 

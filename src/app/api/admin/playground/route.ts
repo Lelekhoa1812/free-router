@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { ALIASES, MODEL_BY_ID } from "@/lib/models/catalog";
 import { upstreamChat, translateChatRequest } from "@/lib/providers/openai";
-import { checkAdmission, releaseAdmission } from "@/lib/redis";
+import { checkAdmission, releaseAdmission } from "@/lib/coordination";
 import { getDb } from "@/lib/db";
 import { reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 import { estimateOutputReserve, estimatePromptTokens, resolveUsage } from "@/lib/quota/estimate";

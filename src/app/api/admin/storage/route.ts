@@ -1,6 +1,6 @@
 import { getAdminSession } from "@/lib/auth/admin";
 import { getDb } from "@/lib/db";
-import { getRedis } from "@/lib/redis";
+import { COORDINATION_COLLECTION } from "@/lib/coordination";
 
 export const runtime = "nodejs";
 
@@ -11,17 +11,15 @@ export async function GET() {
 
   try {
     const db = await getDb();
-    const [stats, existingCollections, redis] = await Promise.all([
+    const [stats, existingCollections, coordinationSample] = await Promise.all([
       db.command({ dbStats: 1 }),
       db.listCollections({}, { nameOnly: true }).toArray(),
       (async () => {
         try {
-          const client = getRedis();
-          const [pingMs, keyCount] = await Promise.all([
-            (async () => { const startedAt = performance.now(); await client.ping(); return Math.round(performance.now() - startedAt); })(),
-            client.dbsize(),
-          ]);
-          return { status: "available" as const, keyCount: Number(keyCount), pingMs };
+          const coordination = db.collection(COORDINATION_COLLECTION);
+          const startedAt = performance.now();
+          const keyCount = await coordination.estimatedDocumentCount();
+          return { status: "available" as const, keyCount, pingMs: Math.round(performance.now() - startedAt) };
         } catch {
           return { status: "unavailable" as const, keyCount: null, pingMs: null };
         }
@@ -50,7 +48,7 @@ export async function GET() {
       indexBytes: Number(stats.indexSize) || 0,
       collections: collectionResults.filter((item): item is NonNullable<typeof item> => item !== null),
       collectionStatsComplete,
-      coordination: { ...redis, sampledAt: new Date().toISOString() },
+      coordination: { ...coordinationSample, sampledAt: new Date().toISOString() },
       observedAt: new Date().toISOString(),
     }, { headers: { "cache-control": "no-store" } });
   } catch {

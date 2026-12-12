@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth/admin", () => ({ createAdminSession: mocks.createAdminSession, adminCookieName: mocks.adminCookieName, adminCookieOptions: mocks.adminCookieOptions }));
 vi.mock("@/lib/auth/access", () => ({ adminLoginRequiresEmail: mocks.adminLoginRequiresEmail, validAdminPassword: mocks.validAdminPassword, normalizeAdminEmail: mocks.normalizeAdminEmail, validAdminEmail: mocks.validAdminEmail, loginEmailAllowed: mocks.loginEmailAllowed, failedEmailLogin: mocks.failedEmailLogin, clearEmailLoginFailures: mocks.clearEmailLoginFailures }));
-vi.mock("@/lib/redis", () => ({ beginLoginAttempt: mocks.beginLoginAttempt, clearLoginFailures: mocks.clearLoginFailures }));
+vi.mock("@/lib/coordination", () => ({ beginLoginAttempt: mocks.beginLoginAttempt, clearLoginFailures: mocks.clearLoginFailures }));
 
 import { POST } from "./route";
 function request(email: string | undefined, password: string) { return new NextRequest("https://freerouter.test/api/auth/login", { method: "POST", headers: { origin: "https://freerouter.test", "content-type": "application/json", "x-real-ip": "192.0.2.9" }, body: JSON.stringify({ ...(email === undefined ? {} : { email }), password }) }); }

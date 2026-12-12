@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
 vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: mocks.getProviderCredentials }));
 vi.mock("@/lib/providers/openai", async () => { const actual = await vi.importActual<any>("@/lib/providers/openai"); return { ...actual, upstreamChat: mocks.upstreamChat }; });
-vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission }));
+vi.mock("@/lib/coordination", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission }));
 vi.mock("@/lib/db", () => ({ getDb: mocks.getDb }));
 vi.mock("@/lib/quota/ledger", async () => { const actual = await vi.importActual<any>("@/lib/quota/ledger"); return { ...actual, reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }; });
 

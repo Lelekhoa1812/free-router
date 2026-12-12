@@ -100,7 +100,7 @@ export function QuotaPanel() {
         <div className="section-title">
           <div>
             <h2>Quota routing</h2>
-            <p>Operator-declared provider limits; counters are live Redis values.</p>
+            <p>Operator-declared provider limits; counters are live values from the coordination store.</p>
           </div>
           <button className="button small-button" onClick={() => void refresh()} disabled={loading}>
             <RefreshCw size={14} /> Refresh
@@ -116,7 +116,7 @@ export function QuotaPanel() {
         {!data?.available && (
           <div className="warning-banner">
             <Gauge size={16} />
-            <span>Redis counters could not be read. Configured limits are shown, but usage and remaining values are not current.</span>
+            <span>Counters could not be read. Configured limits are shown, but usage and remaining values are not current.</span>
           </div>
         )}
         {error && data && (

@@ -34,7 +34,7 @@ export interface QuotaDashboard {
 }
 
 /**
- * Read-only dashboard projection. Redis is the live counter source; no provider
+ * Read-only dashboard projection. The coordination store is the live counter source; no provider
  * secret or prompt content is included.
  */
 export async function getQuotaDashboard(now: Date = new Date()): Promise<QuotaDashboard> {

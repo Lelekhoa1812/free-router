@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { callSystemOne, decisionToSystemOne, mapUpstreamError, systemOneToDecision } from "@/lib/jev";
 import { isOpenRouterDecisionModel, runOpenRouterDecision } from "@/lib/decision-routing";
 import { readJson, jsonError } from "@/lib/http";
-import { useDailyBudget } from "@/lib/redis";
+import { useDailyBudget } from "@/lib/coordination";
 import { isChatDecisionModel, runChatDecision } from "@/lib/decisions/chat-decision";
 import { chatDecisionCaller } from "@/lib/internal-chat";
 

@@ -8,12 +8,12 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     services:
-      redis:
-        image: redis:7.2.5
+      mongo:
+        image: mongo:8.0
         ports:
-          - 6379:6379
+          - 27017:27017
         options: >-
-          --health-cmd "redis-cli ping"
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
@@ -29,10 +29,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
-      - name: Install Redis CLI
-        run: sudo apt-get update && sudo apt-get install -y redis-tools
-      - name: Run quota Redis integration tests
-        run: pnpm test:quota:redis
+      - name: Run MongoDB coordination and usage integration tests
+        run: pnpm test:coordination
         env:
-          QUOTA_REDIS_TEST_PORT: "6379"
+          MONGO_TEST_URI: mongodb://127.0.0.1:27017
       - run: pnpm build

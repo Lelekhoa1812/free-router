@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminSession, adminCookieName, adminCookieOptions } from "@/lib/auth/admin";
 import { adminLoginRequiresEmail, validAdminPassword, normalizeAdminEmail, validAdminEmail, loginEmailAllowed, failedEmailLogin, clearEmailLoginFailures } from "@/lib/auth/access";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
-import { beginLoginAttempt, clearLoginFailures } from "@/lib/redis";
+import { beginLoginAttempt, clearLoginFailures } from "@/lib/coordination";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

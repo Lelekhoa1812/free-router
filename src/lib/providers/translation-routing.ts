@@ -4,7 +4,7 @@ import { jsonError } from "@/lib/http";
 import type { ModelProfile } from "@/lib/models/catalog";
 import { TRANSLATION_MODEL_ID, codePoints } from "@/lib/translation-requests";
 import { TranslationProviderError, translateMyMemory, type TranslationResult } from "@/lib/providers/mymemory-translate";
-import { checkAdmission, getRedis, releaseAdmission, type AdmissionLimits } from "@/lib/redis";
+import { checkAdmission, getKv, releaseAdmission, type AdmissionLimits } from "@/lib/coordination";
 import { reserveQuota, settleQuota, type QuotaReservation, type SettlementOutcome } from "@/lib/quota/ledger";
 
 /** Total budget from the start of the route, below its 60 s maxDuration, so the lease, quota and record always settle. */
@@ -48,7 +48,7 @@ export function translationPayload(results: TranslationResult[], source: string,
 
 async function exhaustedFor(): Promise<number> {
   try {
-    const ttl = Number(await getRedis().ttl(MYMEMORY_EXHAUSTED_KEY));
+    const ttl = Number(await getKv().ttl(MYMEMORY_EXHAUSTED_KEY));
     return ttl > 0 ? ttl : 0;
   } catch {
     return 0;
@@ -150,7 +150,7 @@ async function translateOne(input: { requestId: string; index: number; text: str
   } catch (error) {
     if (error instanceof TranslationProviderError) {
       if (error.options.quotaExhausted) {
-        await getRedis().set(MYMEMORY_EXHAUSTED_KEY, "1", { ex: Math.max(60, Math.min(86_400, error.options.retryAfter ?? 3_600)) }).catch(() => undefined);
+        await getKv().set(MYMEMORY_EXHAUSTED_KEY, "1", { ex: Math.max(60, Math.min(86_400, error.options.retryAfter ?? 3_600)) }).catch(() => undefined);
       }
       return { ok: false, response: jsonError(error.status, error.message, error.code, requestId, error.options.param ?? null, error.options.retryAfter ?? 60) };
     }

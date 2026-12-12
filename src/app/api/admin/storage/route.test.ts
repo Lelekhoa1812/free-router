@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), getDb: vi.fn(), getRedis: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getAdminSession: vi.fn(), getDb: vi.fn(), estimatedDocumentCount: vi.fn() }));
 vi.mock("@/lib/auth/admin", () => ({ getAdminSession: mocks.getAdminSession }));
 vi.mock("@/lib/db", () => ({ getDb: mocks.getDb }));
-vi.mock("@/lib/redis", () => ({ getRedis: mocks.getRedis }));
+vi.mock("@/lib/coordination", () => ({ COORDINATION_COLLECTION: "coordination" }));
+const collection = () => ({ estimatedDocumentCount: mocks.estimatedDocumentCount });
 
 import { GET } from "./route";
 
@@ -11,7 +12,7 @@ describe("admin storage statistics", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getAdminSession.mockResolvedValue({ actor: "admin" });
-    mocks.getRedis.mockReturnValue({ ping: vi.fn().mockResolvedValue("PONG"), dbsize: vi.fn().mockResolvedValue(12) });
+    mocks.estimatedDocumentCount.mockResolvedValue(12);
   });
 
   it("counts only existing database collections and keeps database-wide totals", async () => {
@@ -23,7 +24,7 @@ describe("admin storage statistics", () => {
       if (query.collStats === "unmanaged") return { count: 1, size: 100, totalIndexSize: 0 };
       throw new Error("Unexpected collection");
     });
-    mocks.getDb.mockResolvedValue({ databaseName: "freerouter", listCollections, command });
+    mocks.getDb.mockResolvedValue({ databaseName: "freerouter", listCollections, command, collection });
 
     const response = await GET();
     const body = await response.json();
@@ -47,7 +48,7 @@ describe("admin storage statistics", () => {
       if (query.collStats === "requests") return { count: 4, size: 700, totalIndexSize: 150 };
       throw new Error("stats unavailable");
     });
-    mocks.getDb.mockResolvedValue({ databaseName: "freerouter", listCollections, command });
+    mocks.getDb.mockResolvedValue({ databaseName: "freerouter", listCollections, command, collection });
 
     const response = await GET();
     const body = await response.json();
@@ -63,11 +64,11 @@ describe("admin storage statistics", () => {
     expect(mocks.getDb).not.toHaveBeenCalled();
   });
 
-  it("keeps MongoDB footprint available if the optional Redis sample fails", async () => {
+  it("keeps the MongoDB footprint available if the coordination sample fails", async () => {
     const listCollections = vi.fn().mockReturnValue({ toArray: async () => [] });
     const command = vi.fn(async () => ({ dataSize: 1000, indexSize: 200 }));
-    mocks.getDb.mockResolvedValue({ databaseName: "freerouter", listCollections, command });
-    mocks.getRedis.mockReturnValue({ ping: vi.fn().mockRejectedValue(new Error("Redis unavailable")), dbsize: vi.fn().mockResolvedValue(0) });
+    mocks.getDb.mockResolvedValue({ databaseName: "freerouter", listCollections, command, collection });
+    mocks.estimatedDocumentCount.mockRejectedValue(new Error("count unavailable"));
 
     const response = await GET();
     const body = await response.json();

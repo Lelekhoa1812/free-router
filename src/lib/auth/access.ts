@@ -3,7 +3,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { getDb } from "@/lib/db";
 import { decryptJson, encryptJson, safeCompare } from "@/lib/crypto";
 import { env } from "@/lib/env";
-import { getRedis } from "@/lib/redis";
+import { getKv, takeWindows } from "@/lib/coordination";
 
 const AUTH_ID = "current";
 const PASSWORD_AAD = "freerouter:admin-access-password:v1";
@@ -110,24 +110,24 @@ export async function adminLoginRequiresEmail() {
 
 /** Limit code sends by both caller IP and recipient without disclosing allowlist membership. */
 export async function allowCodeSend(ip: string, email: string) {
-  const redis = getRedis();
   const recipient = createHash("sha256").update(normalizeAdminEmail(email)).digest("hex").slice(0, 24);
-  const keys = [`fr:v1:auth:send:ip:${ip}`, `fr:v1:auth:send:email:${recipient}`];
-  const script = `local a=tonumber(redis.call('GET',KEYS[1]) or '0');local b=tonumber(redis.call('GET',KEYS[2]) or '0');if a>=5 or b>=3 then return 0 end;for i=1,2 do local n=redis.call('INCR',KEYS[i]);if n==1 then redis.call('EXPIRE',KEYS[i],3600) end end;return 1`;
-  return Number(await redis.eval(script, keys, [])) === 1;
+  return takeWindows([
+    { key: `fr:v1:auth:send:ip:${ip}`, limit: 5, ttlMs: 3_600_000 },
+    { key: `fr:v1:auth:send:email:${recipient}`, limit: 3, ttlMs: 3_600_000 },
+  ]);
 }
 export async function loginEmailAllowed(email: string) {
   const recipient = createHash("sha256").update(normalizeAdminEmail(email)).digest("hex").slice(0, 24);
-  return Number(await getRedis().get(`fr:v1:auth:login:email:${recipient}`) || 0) < 10;
+  return Number(await getKv().get(`fr:v1:auth:login:email:${recipient}`) || 0) < 10;
 }
 export async function failedEmailLogin(email: string) {
   const recipient = createHash("sha256").update(normalizeAdminEmail(email)).digest("hex").slice(0, 24);
   const key = `fr:v1:auth:login:email:${recipient}`;
-  return Number(await getRedis().eval("local n=redis.call('INCR',KEYS[1]);if n==1 then redis.call('EXPIRE',KEYS[1],900) end;return n", [key], []));
+  return getKv().incrWindow(key, 900);
 }
 export async function clearEmailLoginFailures(email: string) {
   const recipient = createHash("sha256").update(normalizeAdminEmail(email)).digest("hex").slice(0, 24);
-  await getRedis().del(`fr:v1:auth:login:email:${recipient}`);
+  await getKv().del(`fr:v1:auth:login:email:${recipient}`);
 }
 
 export async function listAdminUsers() {

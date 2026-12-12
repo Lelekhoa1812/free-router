@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/providers/jina-reader", async () => ({ ...await vi.importActual<any>("@/lib/providers/jina-reader"), fetchJinaReader: mocks.fetchJinaReader }));
-vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission }));
+vi.mock("@/lib/coordination", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission }));
 vi.mock("@/lib/quota/ledger", () => ({ reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }));
 vi.mock("@/lib/db", () => ({ getDb: async () => ({ collection: () => ({ insertOne: async (doc: any) => { mocks.inserts.push(doc); return {}; } }) }) }));
 

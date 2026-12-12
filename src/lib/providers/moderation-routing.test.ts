@@ -18,7 +18,7 @@ vi.mock("@/lib/providers/sightengine-moderation", async () => {
   const actual = await vi.importActual<any>("@/lib/providers/sightengine-moderation");
   return { ...actual, checkSightengineText: mocks.checkSightengineText };
 });
-vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, claimPace: mocks.claimPace, getRedis: () => ({ incr: async () => 1 }) }));
+vi.mock("@/lib/coordination", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, claimPace: mocks.claimPace, getKv: () => ({ incr: async () => 1 }) }));
 vi.mock("@/lib/quota/ledger", () => ({ reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }));
 vi.mock("@/lib/db", () => ({
   getDb: async () => ({

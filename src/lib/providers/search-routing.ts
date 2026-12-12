@@ -7,7 +7,7 @@ import { SEARCH_ADAPTERS, type SearchAdapter } from "@/lib/providers/search-adap
 import type { ReadOutcome } from "@/lib/providers/search-reading";
 import { SearchProviderError, type SearchResponse } from "@/lib/providers/search-shared";
 import type { SearchRequest } from "@/lib/search-requests";
-import { checkAdmission, getRedis, releaseAdmission } from "@/lib/redis";
+import { checkAdmission, getKv, releaseAdmission } from "@/lib/coordination";
 import { reserveQuota, settleQuota, type QuotaReservation, type SettlementOutcome } from "@/lib/quota/ledger";
 
 export const SEARCH_MAX_ATTEMPTS = 3;
@@ -30,7 +30,7 @@ function rotate<T>(items: T[], cursor: number): T[] {
 
 async function nextCursor(modelId: string) {
   try {
-    return Number(await getRedis().incr(`fr:v1:search:cursor:${modelId}`));
+    return Number(await getKv().incr(`fr:v1:search:cursor:${modelId}`));
   } catch {
     return Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
   }

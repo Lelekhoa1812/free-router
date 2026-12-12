@@ -3,7 +3,7 @@ import { env } from "@/lib/env";
 import { getDb } from "@/lib/db";
 import { readJson,jsonError } from "@/lib/http";
 import { callSystemOne } from "@/lib/jev";
-import { useDailyBudget } from "@/lib/redis";
+import { useDailyBudget } from "@/lib/coordination";
 import { tokenCounts } from "@/lib/usage/tokens";
 export const runtime="nodejs";
 export async function POST(request:Request){const auth=await authenticateClient(request,"decisions");if("error" in auth)return jsonError(401,"Invalid API key","invalid_api_key");let body:any;try{body=await readJson(request)}catch(e){const m=e instanceof Error?e.message:"Invalid JSON";return jsonError(m==="body_too_large"?413:m==="unsupported_content_type"||m==="unsupported_encoding"?415:400,m,"invalid_request")}

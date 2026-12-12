@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   authenticateClient: vi.fn(), getProviderCredentials: vi.fn(), getDb: vi.fn(),
-  checkAdmission: vi.fn(), releaseAdmission: vi.fn(), getRedis: vi.fn(), reserveQuota: vi.fn(), settleQuota: vi.fn(), upstreamParse: vi.fn(),
+  checkAdmission: vi.fn(), releaseAdmission: vi.fn(), getKv: vi.fn(), reserveQuota: vi.fn(), settleQuota: vi.fn(), upstreamParse: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/client", () => ({ authenticateClient: mocks.authenticateClient }));
 vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: mocks.getProviderCredentials }));
 vi.mock("@/lib/db", () => ({ getDb: mocks.getDb }));
-vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getRedis: mocks.getRedis }));
+vi.mock("@/lib/coordination", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getKv: mocks.getKv }));
 vi.mock("@/lib/quota/ledger", () => ({ reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }));
 vi.mock("@/lib/providers/nvidia-retrieval", async () => {
   const actual = await vi.importActual<any>("@/lib/providers/nvidia-retrieval");
@@ -38,7 +38,7 @@ describe("POST /v1/documents/parse", () => {
     mocks.getProviderCredentials.mockResolvedValue([{ provider: "nvidia", slot: 1, label: "one", fingerprint: "fp1", secret: "secret1" }]);
     const collection = { find: vi.fn(() => ({ toArray: vi.fn().mockResolvedValue([]) })), updateOne: vi.fn().mockResolvedValue({}), insertOne: vi.fn().mockResolvedValue({}) };
     mocks.getDb.mockResolvedValue({ collection: vi.fn(() => collection) });
-    mocks.getRedis.mockReturnValue({ incr: vi.fn().mockResolvedValue(1) });
+    mocks.getKv.mockReturnValue({ incr: vi.fn().mockResolvedValue(1) });
     mocks.checkAdmission.mockResolvedValue({ allowed: true });
     mocks.reserveQuota.mockResolvedValue({ allowed: true, reservation: { id: "r" } });
     mocks.releaseAdmission.mockResolvedValue(undefined);

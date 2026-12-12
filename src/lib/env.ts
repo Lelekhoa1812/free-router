@@ -4,8 +4,6 @@ const optional = z.string().optional();
 export const env = {
   mongoUri: process.env.MONGO_DB_CONNECTION_STRING,
   mongoDb: process.env.MONGODB_DB || "freerouter",
-  redisUrl: process.env.UPSTASH_REDIS_REST_URL,
-  redisToken: process.env.UPSTASH_REDIS_REST_TOKEN,
   adminSessionSecret: process.env.ADMIN_SESSION_SECRET,
   stateEncryptionKey: process.env.STATE_ENCRYPTION_KEY,
   previousStateEncryptionKey: process.env.PREVIOUS_STATE_ENCRYPTION_KEY,
@@ -54,7 +52,7 @@ export const providers = env.providers;
 
 export function getConfigurationStatus() {
   return {
-    mongo: Boolean(env.mongoUri), redis: Boolean(env.redisUrl && env.redisToken),
+    mongo: Boolean(env.mongoUri),
     smtp: Boolean(env.smtpHost && env.smtpPort && env.smtpUser && env.smtpPassword), sessionSecret: Boolean(env.adminSessionSecret),
     encryptionKey: Boolean(env.stateEncryptionKey), clientKeyHashSecret: Boolean(env.clientKeyHashSecret),
     jev: Boolean(env.jevKey),
@@ -65,8 +63,6 @@ export function getConfigurationStatus() {
 
 export const requiredEnvironmentSchema = z.object({
   MONGO_DB_CONNECTION_STRING: optional,
-  UPSTASH_REDIS_REST_URL: optional,
-  UPSTASH_REDIS_REST_TOKEN: optional,
   SMTP_HOST: optional,
   SMTP_PORT: optional,
   SMTP_USER: optional,

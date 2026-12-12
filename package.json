@@ -11,7 +11,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:quota:redis": "vitest run --config vitest.integration.config.ts",
+    "test:coordination": "vitest run --config vitest.integration.config.ts",
     "smoke:models": "node scripts/live-model-smoke.mjs",
     "smoke:deployment": "node scripts/deployed-smoke.mjs",
     "smoke:retrieval": "node scripts/nvidia-retrieval-smoke.mjs",
@@ -23,7 +23,6 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.20",
-    "@upstash/redis": "^1.40.0",
     "ajv": "^8.17.1",
     "lucide-react": "^0.577.0",
     "mermaid": "^12.3.0",

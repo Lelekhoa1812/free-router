@@ -18,7 +18,7 @@ vi.mock("@/lib/providers/credentials", () => ({ getProviderCredentials: mocks.ge
 vi.mock("@/lib/providers/exa-search", async () => ({ ...await vi.importActual<any>("@/lib/providers/exa-search"), searchExa: mocks.searchExa }));
 vi.mock("@/lib/providers/tavily-search", async () => ({ ...await vi.importActual<any>("@/lib/providers/tavily-search"), searchTavily: mocks.searchTavily }));
 vi.mock("@/lib/providers/firecrawl-search", async () => ({ ...await vi.importActual<any>("@/lib/providers/firecrawl-search"), searchFirecrawl: mocks.searchFirecrawl }));
-vi.mock("@/lib/redis", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getRedis: () => ({ incr: async () => 0 }) }));
+vi.mock("@/lib/coordination", () => ({ checkAdmission: mocks.checkAdmission, releaseAdmission: mocks.releaseAdmission, getKv: () => ({ incr: async () => 0 }) }));
 vi.mock("@/lib/quota/ledger", () => ({ reserveQuota: mocks.reserveQuota, settleQuota: mocks.settleQuota }));
 vi.mock("@/lib/db", () => ({
   getDb: async () => ({

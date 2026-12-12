@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { runResearch, type ResearchEvent } from "@/lib/research/agent";
 import { gatewayResearchDeps } from "@/lib/research/gateway-deps";
-import { acquireLock, flagLockHolderToStop, releaseLock, stopRequested } from "@/lib/redis";
+import { acquireLock, flagLockHolderToStop, releaseLock, stopRequested } from "@/lib/coordination";
 import { RESEARCH_TOTAL_MS, resolveRoleModels, validateResearchBody } from "@/lib/research/settings";
 
 export const runtime = "nodejs";
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
         catch { closed = true; aborter.abort(); }
       };
       send("status", { message: "Research accepted", requestId });
-      // The platform does not always pass a client disconnect through, so Stop also flags the run in Redis,
+      // The platform does not always pass a client disconnect through, so Stop also flags the run in the coordination store,
       // and the heartbeat checks that flag (one command every 10 s).
       const heartbeat = setInterval(() => {
         send("heartbeat", { elapsedMs: Date.now() - startedAt });

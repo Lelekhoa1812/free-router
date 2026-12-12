@@ -1,9 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MODEL_BY_ID } from "@/lib/models/catalog";
 
-const mocks = vi.hoisted(() => ({ getRedis: vi.fn() }));
+// An in-memory stand-in for the coordination counters. The real MongoDB
+// behaviour is covered by tests/integration/coordination-mongo.test.ts.
+const store = vi.hoisted(() => ({ counters: new Map<string, number>(), marks: new Set<string>(), down: false }));
+const mocks = vi.hoisted(() => {
+  const check = () => { if (store.down) throw new Error("store down"); };
+  return {
+    bumpCounters: vi.fn(async (items: Array<{ key: string; by: number }>) => { check(); return items.map(({ key, by }) => { const n = (store.counters.get(key) ?? 0) + by; store.counters.set(key, n); return n; }); }),
+    unbumpCounters: vi.fn(async (items: Array<{ key: string; by: number }>) => { for (const { key, by } of items) store.counters.set(key, (store.counters.get(key) ?? 0) - by); }),
+    readCounters: vi.fn(async (keys: string[]) => { check(); return keys.map(key => store.counters.get(key) ?? 0); }),
+    markOnce: vi.fn(async (key: string) => { check(); if (store.marks.has(key)) return false; store.marks.add(key); return true; }),
+    adjustCounters: vi.fn(async (keys: string[], delta: number) => { for (const key of keys) store.counters.set(key, Math.max(0, (store.counters.get(key) ?? 0) + delta)); }),
+  };
+});
 
-vi.mock("@/lib/redis", () => ({ getRedis: mocks.getRedis }));
+vi.mock("@/lib/coordination", () => mocks);
 
 import { loadQuotaConfig } from "./config";
 import {
@@ -16,16 +28,18 @@ import {
 } from "./ledger";
 
 const profile = MODEL_BY_ID.get("google/gemini-3.6-flash")!;
-const redis = { eval: vi.fn(), mget: vi.fn() };
+const now = new Date("2026-11-03T12:00:00.000Z");
 let previousMode: string | undefined;
 let previousConfig: string | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  store.counters.clear();
+  store.marks.clear();
+  store.down = false;
   previousMode = process.env.QUOTA_MODE;
   previousConfig = process.env.QUOTA_CONFIG_JSON;
   process.env.QUOTA_MODE = "enforce";
-  mocks.getRedis.mockReturnValue(redis);
 });
 
 afterEach(() => {
@@ -35,84 +49,93 @@ afterEach(() => {
   else process.env.QUOTA_CONFIG_JSON = previousConfig;
 });
 
+const reserve = (attemptId: string, estimate = 100) => reserveQuota({ profile, slot: 1, estimate, attemptId, now });
+
 describe("quota ledger", () => {
-  it("reserves request and token windows in one eval", async () => {
-    redis.eval.mockResolvedValue([1, "", 0, 1, 100]);
-    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:1" });
+  it("reserves the request and token windows", async () => {
+    const result = await reserve("fr_test:1");
     expect(result.allowed).toBe(true);
     expect(result.reservation?.keys).toHaveLength(4);
-    expect(redis.eval).toHaveBeenCalledTimes(1);
-    const [script, keys, args] = redis.eval.mock.calls[0];
-    expect(script).toContain("INCRBY");
+    const keys = result.reservation!.keys;
     expect(keys[0]).toContain("fr:v1:quota:req:d:google:default");
-    expect(args.slice(0, 6)).toEqual(["5", "-1", "-1", "-1", "100", "1"]);
+    expect(keys.map(key => store.counters.get(key))).toEqual([1, 1, 100, 100]);
   });
 
-  it("rejects an exhausted daily request window with a bounded retry", async () => {
-    redis.eval.mockResolvedValue([0, "request_day", 120, 20, 0]);
-    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:2" });
-    expect(result.allowed).toBe(false);
-    expect(result.reason).toBe("request_day");
-    expect(result.retryAfterMs).toBe(120_000);
-    expect(result.reservation).toBeUndefined();
+  it("refuses the call over the minute limit, rolls it back and says when to retry", async () => {
+    for (let i = 0; i < 5; i++) expect((await reserve(`fr_test:2:${i}`)).allowed).toBe(true);
+    const refused = await reserve("fr_test:2:x");
+    expect(refused.allowed).toBe(false);
+    expect(refused.reason).toBe("request_minute");
+    expect(refused.retryAfterMs).toBeGreaterThan(0);
+    expect(refused.retryAfterMs).toBeLessThanOrEqual(60_000);
+    expect(refused.reservation).toBeUndefined();
+    const target = quotaTargetFor(loadQuotaConfig().config, profile, 1);
+    expect((await getQuotaSnapshot(target, now)).used.requestsMinute).toBe(5);
+  });
+
+  it("refuses the daily window with the time to the provider's reset", async () => {
+    process.env.QUOTA_CONFIG_JSON = JSON.stringify({ providers: { google: { models: { "google/gemini-3.6-flash": { rpd: 1, rpm: 50 } } } } });
+    expect((await reserve("fr_test:3a")).allowed).toBe(true);
+    const refused = await reserve("fr_test:3b");
+    expect(refused.reason).toBe("request_day");
+    expect(refused.retryAfterMs).toBe(20 * 3_600_000);
   });
 
   it("keeps observation allowed while reporting what would have been denied", async () => {
     process.env.QUOTA_MODE = "observe";
-    redis.eval.mockResolvedValue([1, "token_minute", 30, 1, 100]);
-    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:3" });
+    for (let i = 0; i < 5; i++) await reserve(`fr_test:4:${i}`);
+    const result = await reserve("fr_test:4:x");
     expect(result.allowed).toBe(true);
-    expect(result.reason).toBe("token_minute");
+    expect(result.reason).toBe("request_minute");
     expect(result.reservation).toBeDefined();
   });
 
-  it("does not take observation down when Redis is unavailable", async () => {
+  it("does not take observation down when the store is unreachable", async () => {
     process.env.QUOTA_MODE = "observe";
-    redis.eval.mockRejectedValue(new Error("redis down"));
-    await expect(reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:4" })).resolves.toMatchObject({ allowed: true, unavailable: true });
+    store.down = true;
+    await expect(reserve("fr_test:5")).resolves.toMatchObject({ allowed: true, unavailable: true });
   });
 
-  it("fails closed in enforce mode when Redis is unavailable", async () => {
-    redis.eval.mockRejectedValue(new Error("redis down"));
-    await expect(reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:5" })).rejects.toThrow("redis down");
+  it("fails closed in enforce mode when the store is unreachable", async () => {
+    store.down = true;
+    await expect(reserve("fr_test:6")).rejects.toThrow("store down");
   });
 
   it("fails closed in enforce mode when the config is invalid", async () => {
     process.env.QUOTA_CONFIG_JSON = "{not-json";
-    await expect(reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:5b" })).rejects.toThrow("quota_config_invalid");
-    expect(redis.eval).not.toHaveBeenCalled();
+    await expect(reserve("fr_test:7")).rejects.toThrow("quota_config_invalid");
+    expect(mocks.bumpCounters).not.toHaveBeenCalled();
   });
 
   it("settles an attempt once and adjusts the token reservation", async () => {
-    redis.eval.mockResolvedValueOnce([1, "", 0, 1, 100]).mockResolvedValueOnce(1);
-    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:6" });
+    const result = await reserve("fr_test:8");
     await expect(settleQuota(result.reservation, { outcome: "completed", usage: { total: 80 } })).resolves.toBe(true);
-    const [script, keys, args] = redis.eval.mock.calls[1];
-    expect(script).toContain("SET");
-    expect(keys[4]).toContain("fr:v1:quota:settled:fr_test:6");
-    expect(args[0]).toBe("-20");
+    expect(mocks.markOnce).toHaveBeenCalledWith(expect.stringContaining("fr:v1:quota:settled:fr_test:8"), 3_600_000);
+    expect(result.reservation!.keys.map(key => store.counters.get(key))).toEqual([1, 1, 80, 80]);
+    await expect(settleQuota(result.reservation, { outcome: "completed", usage: { total: 10 } })).resolves.toBe(false);
+    expect(store.counters.get(result.reservation!.keys[2])).toBe(80);
   });
 
-  it("treats a duplicate settlement as a no-op", async () => {
-    redis.eval.mockResolvedValueOnce([1, "", 0, 1, 100]).mockResolvedValueOnce(0);
-    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:7" });
-    await expect(settleQuota(result.reservation, { outcome: "failed" })).resolves.toBe(false);
+  it("releases a failed attempt's tokens but keeps its request count", async () => {
+    const result = await reserve("fr_test:9");
+    await expect(settleQuota(result.reservation, { outcome: "failed" })).resolves.toBe(true);
+    expect(result.reservation!.keys.map(key => store.counters.get(key))).toEqual([1, 1, 0, 0]);
   });
 
-  it("skips Redis when the actual usage matches the reservation", async () => {
-    redis.eval.mockResolvedValueOnce([1, "", 0, 1, 100]);
-    const result = await reserveQuota({ profile, slot: 1, estimate: 100, attemptId: "fr_test:8" });
+  it("skips the store when the actual usage matches the reservation", async () => {
+    const result = await reserve("fr_test:10");
     await expect(settleQuota(result.reservation, { outcome: "completed" })).resolves.toBe(true);
     await expect(settleQuota(result.reservation, { outcome: "completed", usage: { total: 100 } })).resolves.toBe(true);
-    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(mocks.markOnce).not.toHaveBeenCalled();
   });
 
   it("reads remaining headroom and reset time", async () => {
-    redis.mget.mockResolvedValue([10, 2, 300, 40]);
     const target = quotaTargetFor(loadQuotaConfig().config, profile, 1);
-    const snapshot = await getQuotaSnapshot(target, new Date("2026-11-03T12:00:00.000Z"));
+    for (let i = 0; i < 2; i++) await reserve(`fr_test:11:${i}`, 150);
+    const snapshot = await getQuotaSnapshot(target, now);
     expect(snapshot.available).toBe(true);
-    expect(snapshot.used.requestsDay).toBe(10);
+    expect(snapshot.used.requestsDay).toBe(2);
+    expect(snapshot.used.tokensDay).toBe(300);
     expect(snapshot.remaining.requestsMinute).toBe(3);
     expect(snapshot.remaining.requestsDay).toBeNull();
     expect(snapshot.resetAt).toContain("2026-11-04T08:00:00.000Z");

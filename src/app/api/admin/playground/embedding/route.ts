@@ -5,7 +5,7 @@ import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { EMBEDDING_MODEL_BY_ID } from "@/lib/models/embedding-catalog";
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { EmbeddingProviderError, upstreamEmbedding, type CanonicalEmbeddingRequest } from "@/lib/providers/embeddings";
-import { checkAdmission, releaseAdmission } from "@/lib/redis";
+import { checkAdmission, releaseAdmission } from "@/lib/coordination";
 import { tokenCounts } from "@/lib/usage/tokens";
 import { reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 

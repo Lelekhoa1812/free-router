@@ -116,9 +116,9 @@ export function StoragePanel() {
         <div className="info-banner"><ShieldCheck size={16} /><span>Ordinary request metadata omits prompt and answer content. Response state is inaccessible after logical expiry; physical cleanup runs asynchronously.</span></div>
       </section>
       <section className="panel section-card">
-        <div className="section-title"><div><h2>Coordination store</h2><p>Upstash Redis holds short-lived admission and coordination state.</p></div><Zap size={17} /></div>
-      <div className="coordination-summary"><div><span>Supplied database capacity</span><b>64 MiB</b></div><div><span>Gateway coordination target</span><b>&lt;16 MiB</b></div><div><span>Redis database keys</span><b className={snapshot?.coordination?.status === "available" ? "" : "muted"}>{snapshot?.coordination?.status === "available" ? snapshot.coordination.keyCount?.toLocaleString() ?? "—" : "Unavailable"}</b></div><div><span>Redis round-trip</span><b className={snapshot?.coordination?.pingMs != null ? "" : "muted"}>{snapshot?.coordination?.pingMs != null ? formatDuration(snapshot.coordination.pingMs) : "—"}</b></div></div>
-      <div className="info-banner"><Radio size={16} /><span>Redis key count and PING round-trip are sampled live; key count covers the supplied Redis database, while memory and billing metrics are not exposed by this endpoint. Admission counters use bounded windows and expiring leases.</span></div>
+        <div className="section-title"><div><h2>Coordination store</h2><p>MongoDB holds short-lived admission and coordination state in the coordination collection.</p></div><Zap size={17} /></div>
+      <div className="coordination-summary"><div><span>Coordination documents (MongoDB)</span><b className={snapshot?.coordination?.status === "available" ? "" : "muted"}>{snapshot?.coordination?.status === "available" ? snapshot.coordination.keyCount?.toLocaleString() ?? "—" : "Unavailable"}</b></div><div><span>Coordination count round-trip</span><b className={snapshot?.coordination?.pingMs != null ? "" : "muted"}>{snapshot?.coordination?.pingMs != null ? formatDuration(snapshot.coordination.pingMs) : "—"}</b></div></div>
+      <div className="info-banner"><Radio size={16} /><span>The document count is an estimate sampled live; every coordination document expires. Admission counters use one-minute windows and expiring leases.</span></div>
       </section>
     </div>
   </div>;

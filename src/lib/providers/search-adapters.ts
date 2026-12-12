@@ -4,7 +4,7 @@ import { searchFirecrawl, validateFirecrawlRequest } from "@/lib/providers/firec
 import type { SearchProviderError } from "@/lib/providers/search-shared";
 import { searchTavily } from "@/lib/providers/tavily-search";
 import type { SearchResponse } from "@/lib/providers/search-shared";
-import type { AdmissionLimits } from "@/lib/redis";
+import type { AdmissionLimits } from "@/lib/coordination";
 import type { SearchRequest } from "@/lib/search-requests";
 
 /** What the search router needs to know about one search provider. */

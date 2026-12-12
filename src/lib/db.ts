@@ -49,6 +49,7 @@ export async function ensureIndexes() {
       db.collection("audit_events").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "audit_ttl" }),
       db.collection("probe_results").createIndex({ createdAt: -1 }, { name: "probe_time" }),
       db.collection("probe_results").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "probe_ttl" }),
+      db.collection("coordination").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "coordination_ttl" }),
     ]);
   })().catch((error) => {
     globalThis._freeRouterIndexes = undefined;

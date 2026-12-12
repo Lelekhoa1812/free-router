@@ -3,7 +3,7 @@ import { jsonError } from "@/lib/http";
 import type { ModelProfile } from "@/lib/models/catalog";
 import { EXTRACT_MODEL_ID } from "@/lib/extract-requests";
 import { ExtractProviderError, fetchJinaReader, type ReaderPage } from "@/lib/providers/jina-reader";
-import { checkAdmission, releaseAdmission, type AdmissionLimits } from "@/lib/redis";
+import { checkAdmission, releaseAdmission, type AdmissionLimits } from "@/lib/coordination";
 import { reserveQuota, settleQuota, type QuotaReservation, type SettlementOutcome } from "@/lib/quota/ledger";
 
 /** Total budget from the start of the route, below its 60 s maxDuration, so the lease, quota and request record always settle. */

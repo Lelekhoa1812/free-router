@@ -13,7 +13,7 @@ This repository contains a runnable Next.js 16 gateway (Node.js 24, Fluid Comput
 - **Embeddings**: `/v1/embeddings` with explicit model IDs, dimensions, retrieval modes (`query`/`passage`), float/base64 output, and dedicated `embeddings` scope
 - **Jev / Decisions**: `/v1/systemone` (native), `/v1/decisions` (OpenAI Decisions adapter), `/v1/models?type=decision` discovery
 - **Services with named models**: speech and transcription (`/v1/audio/*`), rerank (`/v1/rerank`), document parsing and OCR (`/v1/documents/parse`, `/v1/documents/ocr`), image generation (`/v1/images/generations`), keyless web extract (`/v1/extract`), translation (`/v1/translations`), web search (`/v1/search`) and rule-based text moderation (`/v1/moderations`). Each has its own key scope and `GET /v1/models?type=…` discovery
-- **Quota ledger**: Local Upstash Redis admission with per-minute and provider-local-day request/token windows, observe/enforce modes, admin dashboard
+- **Quota ledger**: MongoDB-backed admission with per-minute and provider-local-day request/token windows, observe/enforce modes, admin dashboard
 - **Admin dashboard**: Provider credential management (encrypted in MongoDB), API key management with scopes/expiry/revocation, user management, quota monitoring, playground
 - **Authentication**: SMTP-delivered shared six-digit password, signed 30-day cookies, failed-login throttling, bootstrap from `SMTP_USER`
 
@@ -25,7 +25,6 @@ The model catalog in `src/lib/models/catalog.ts` is a dated probe snapshot. Avai
 - Node.js 24.x
 - pnpm
 - MongoDB (Atlas or compatible)
-- Upstash Redis
 - SMTP credentials (Gmail app password recommended)
 
 ### Local development
@@ -52,7 +51,6 @@ See `.env.example` for the full list. Required server settings:
 | Variable | Purpose |
 |---|---|
 | `MONGO_DB_CONNECTION_STRING` | MongoDB connection string |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis for admission, quota, sessions |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Email delivery for shared password |
 | `ADMIN_SESSION_SECRET` | Admin cookie signing (32+ random bytes) |
 | `STATE_ENCRYPTION_KEY` | AES-256-GCM for provider keys and Responses state (32+ random bytes) |
@@ -107,7 +105,7 @@ Chat Completions and the authenticated Playground pass through the local quota l
 ## Storage and privacy
 
 - **MongoDB**: Hashed client-key credentials, sanitized operational metadata, configuration, encrypted Responses state
-- **Upstash Redis**: Rate windows, in-flight leases, quota request/token counters and settlement markers, short-lived classifier decisions, failed-login throttling
+- **Coordination** (MongoDB `coordination` collection, every document expires): rate windows, in-flight leases, quota request/token counters and settlement markers, short-lived classifier decisions, failed-login throttling
 - Quota keys contain provider, group, public model ID, and time-window labels only — no prompt content, client keys, or provider secrets
 - Normal request logs omit message content
 - Stored Responses payloads are compressed and AES-256-GCM encrypted, owner-scoped with 24-hour logical expiry
@@ -125,8 +123,8 @@ pnpm typecheck
 # Unit and integration tests
 pnpm test
 
-# Quota Redis integration tests (requires local redis-server)
-pnpm test:quota:redis
+# Coordination and usage integration tests (requires a local MongoDB)
+MONGO_TEST_URI=mongodb://127.0.0.1:27017 pnpm test:coordination
 
 # Production build
 pnpm build

@@ -4,7 +4,7 @@ import type { ModelProfile } from "@/lib/models/catalog";
 import type { ModerationModelProfile } from "@/lib/models/moderation-catalog";
 import { getProviderCredentials, type ProviderCredential } from "@/lib/providers/credentials";
 import { ModerationProviderError, SIGHTENGINE_CATEGORIES, SIGHTENGINE_FLAG_CATEGORIES, checkSightengineText, sightengineOperations, type SightengineTextResult } from "@/lib/providers/sightengine-moderation";
-import { checkAdmission, claimPace, getRedis, releaseAdmission, type AdmissionLimits } from "@/lib/redis";
+import { checkAdmission, claimPace, getKv, releaseAdmission, type AdmissionLimits } from "@/lib/coordination";
 import { reserveQuota, settleQuota, type QuotaReservation, type SettlementOutcome } from "@/lib/quota/ledger";
 
 export const MODERATION_MAX_ATTEMPTS = 3;
@@ -32,7 +32,7 @@ function rotate<T>(items: T[], cursor: number): T[] {
 
 async function nextCursor(modelId: string) {
   try {
-    return Number(await getRedis().incr(`fr:v1:moderation:cursor:${modelId}`));
+    return Number(await getKv().incr(`fr:v1:moderation:cursor:${modelId}`));
   } catch {
     return Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
   }
@@ -73,7 +73,7 @@ export function moderationOperations(results: SightengineTextResult[]) {
 
 /**
  * Moderates each text on healthy Sightengine slots. Each call is paced per slot across
- * requests (Redis), holds the slot's admission lease and its own quota reservation, and
+ * requests (coordination store), holds the slot's admission lease and its own quota reservation, and
  * runs inside one total deadline. Only credential, rate-limit, quota and transient failures
  * fail over; a text Sightengine rejects is returned at once.
  */

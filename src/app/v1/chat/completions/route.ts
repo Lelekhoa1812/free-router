@@ -5,8 +5,8 @@ import { ALIASES, MODEL_BY_ID, type ModelProfile } from "@/lib/models/catalog";
 import { INTERNAL_ALIASES } from "@/lib/models/internal-aliases";
 import { getProviderCredentials } from "@/lib/providers/credentials";
 import { buildProviderChatBody, ProviderRequestError, translateChatRequest, upstreamChat, type CanonicalChat } from "@/lib/providers/openai";
-import { checkAdmission, releaseAdmission } from "@/lib/redis";
-import { getRedis, useDailyBudgets } from "@/lib/redis";
+import { checkAdmission, releaseAdmission } from "@/lib/coordination";
+import { getKv, useDailyBudgets } from "@/lib/coordination";
 import { callSystemOne } from "@/lib/jev";
 import { hashClientKey } from "@/lib/crypto";
 import { normalizeChatEvent,parseSseData } from "@/lib/providers/sse";
@@ -31,10 +31,10 @@ async function classifyAuto(body:CanonicalChat,keyId:string,allowed:boolean) {
   if(!allowed)return fallback;
   try { const db=await getDb();const settings=await db.collection("settings").findOne({_id:"jev-routing" as any});if(settings?.enabled!==true||settings?.acknowledged!==true)return fallback;
     const text=body.messages.filter((m:any)=>m.role==="user").map((m:any)=>typeof m.content==="string"?m.content:Array.isArray(m.content)?m.content.filter((p:any)=>p.type==="text").map((p:any)=>p.text).join(" "):"").join("\n").slice(-8192);
-    const requirements={tools:Boolean(body.tools?.length),strictSchema:(body.response_format as any)?.type==="json_schema",vision:fallback==="vision",reasoning:body.reasoning_effort||"medium"};const hash=hashClientKey(`${keyId}:${text}:${JSON.stringify(requirements)}:classify-v1`);const redis=getRedis();const cached=await redis.get<string>(`fr:v1:jev:cache:${hash}`);if(cached&&["fast","code","quality","vision"].includes(cached))return cached;
+    const requirements={tools:Boolean(body.tools?.length),strictSchema:(body.response_format as any)?.type==="json_schema",vision:fallback==="vision",reasoning:body.reasoning_effort||"medium"};const hash=hashClientKey(`${keyId}:${text}:${JSON.stringify(requirements)}:classify-v1`);const kv=getKv();const cached=await kv.get(`fr:v1:jev:cache:${hash}`);if(typeof cached==="string"&&["fast","code","quality","vision"].includes(cached))return cached;
     if(!await useDailyBudgets([{id:`jev-total:${keyId}`,limit:100},{id:`classifier:${keyId}`,limit:25}]))return fallback;
     const response=await callSystemOne({model:"jev-latest",state:{excerpt:text,requirements},questions:{category:{type:"choice",instructions:"Choose the best model category for this coding assistant request.",criteria:{fast:"Short, simple, low latency task",code:"General software engineering or coding task",quality:"Complex reasoning or high quality task",vision:"Task requires understanding provided images"}}}},undefined,1000);
-    if(!response.ok)return fallback;const data=await response.json() as any;const answer=data.answers?.category;const category=answer?.choice;if(Number(answer?.confidence??0)<.85||!["fast","code","quality","vision"].includes(category))return fallback;await redis.set(`fr:v1:jev:cache:${hash}`,category,{ex:900});return category;
+    if(!response.ok)return fallback;const data=await response.json() as any;const answer=data.answers?.category;const category=answer?.choice;if(Number(answer?.confidence??0)<.85||!["fast","code","quality","vision"].includes(category))return fallback;await kv.set(`fr:v1:jev:cache:${hash}`,category,{ex:900});return category;
   }catch{return fallback;}
 }
 function supportsReasoningEffort(profile:ModelProfile,effort:string|undefined){
