@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, Globe, HardDrive, Image as ImageIcon, Languages, Layers3, Mic, Radio, RefreshCw, Search, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
 import { MarkdownPreview } from "@/components/markdown-preview";
@@ -129,23 +129,53 @@ type RunMetrics = { requestId?: string; resolvedModel?: string; provider?: strin
 
 type PlaygroundMode = "chat" | "humanizer" | "decisions" | "embeddings" | "rerank" | "documents" | "audio" | "images" | "ocr" | "moderation" | "extract" | "translation" | "search";
 
+type PlaygroundTab = { mode: PlaygroundMode; label: string; tag: string; Icon: typeof Code2 };
+/** Endpoint tabs grouped into lanes, one row each on wide screens. */
+const PLAYGROUND_LANES: Array<{ label: string; modes: PlaygroundTab[] }> = [
+  { label: "Language", modes: [
+    { mode: "chat", label: "Chat & Responses", tag: "LLM", Icon: Code2 },
+    { mode: "humanizer", label: "Humanizer", tag: "Prose", Icon: Sparkles },
+    { mode: "decisions", label: "Decisions", tag: "Jev + chat", Icon: Sparkles },
+    { mode: "moderation", label: "Moderation", tag: "Text rules", Icon: ShieldCheck },
+    { mode: "translation", label: "Translation", tag: "MyMemory", Icon: Languages },
+  ] },
+  { label: "Retrieval & web", modes: [
+    { mode: "embeddings", label: "Embeddings", tag: "Vectors", Icon: Layers3 },
+    { mode: "rerank", label: "Rerank", tag: "Retrieval", Icon: ArrowDownUp },
+    { mode: "search", label: "Search", tag: "Web", Icon: Search },
+    { mode: "extract", label: "Extract", tag: "Web reader", Icon: Globe },
+  ] },
+  { label: "Media & documents", modes: [
+    { mode: "documents", label: "Documents", tag: "Parse", Icon: FileText },
+    { mode: "ocr", label: "OCR", tag: "Pages", Icon: FileText },
+    { mode: "audio", label: "Audio", tag: "Speech", Icon: AudioLines },
+    { mode: "images", label: "Images", tag: "FLUX", Icon: ImageIcon },
+  ] },
+];
+const PLAYGROUND_ORDER = PLAYGROUND_LANES.flatMap((lane) => lane.modes.map((tab) => tab.mode));
+
 export function Playground({ models, onDone }: PlaygroundProps) {
   const [mode, setMode] = useState<PlaygroundMode>("chat");
+  // Arrow keys, Home and End move between tabs across lanes, as in a single tab list.
+  const moveTab = (event: KeyboardEvent<HTMLButtonElement>, current: PlaygroundMode) => {
+    const index = PLAYGROUND_ORDER.indexOf(current);
+    const last = PLAYGROUND_ORDER.length - 1;
+    const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index === last ? 0 : index + 1)
+      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index === 0 ? last : index - 1)
+      : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    setMode(PLAYGROUND_ORDER[next]);
+    document.getElementById(`play-tab-${PLAYGROUND_ORDER[next]}`)?.focus();
+  };
   return <div className="playground-workbench">
-    <div className="playground-modebar" role="tablist" aria-label="Playground endpoint type">
-      <button type="button" role="tab" id="play-tab-chat" aria-selected={mode === "chat"} aria-controls="play-panel" className={mode === "chat" ? "active" : ""} onClick={() => setMode("chat")}><Code2 size={14} /> Chat & Responses <span>LLM</span></button>
-      <button type="button" role="tab" id="play-tab-humanizer" aria-selected={mode === "humanizer"} aria-controls="play-panel" className={mode === "humanizer" ? "active" : ""} onClick={() => setMode("humanizer")}><Sparkles size={14} /> Humanizer <span>Prose</span></button>
-      <button type="button" role="tab" id="play-tab-decisions" aria-selected={mode === "decisions"} aria-controls="play-panel" className={mode === "decisions" ? "active" : ""} onClick={() => setMode("decisions")}><Sparkles size={14} /> Decisions <span>Jev + chat</span></button>
-      <button type="button" role="tab" id="play-tab-embeddings" aria-selected={mode === "embeddings"} aria-controls="play-panel" className={mode === "embeddings" ? "active" : ""} onClick={() => setMode("embeddings")}><Layers3 size={14} /> Embeddings <span>Vectors</span></button>
-      <button type="button" role="tab" id="play-tab-rerank" aria-selected={mode === "rerank"} aria-controls="play-panel" className={mode === "rerank" ? "active" : ""} onClick={() => setMode("rerank")}><ArrowDownUp size={14} /> Rerank <span>Retrieval</span></button>
-      <button type="button" role="tab" id="play-tab-documents" aria-selected={mode === "documents"} aria-controls="play-panel" className={mode === "documents" ? "active" : ""} onClick={() => setMode("documents")}><FileText size={14} /> Documents <span>Parse</span></button>
-      <button type="button" role="tab" id="play-tab-audio" aria-selected={mode === "audio"} aria-controls="play-panel" className={mode === "audio" ? "active" : ""} onClick={() => setMode("audio")}><AudioLines size={14} /> Audio <span>Speech</span></button>
-      <button type="button" role="tab" id="play-tab-images" aria-selected={mode === "images"} aria-controls="play-panel" className={mode === "images" ? "active" : ""} onClick={() => setMode("images")}><ImageIcon size={14} /> Images <span>FLUX</span></button>
-      <button type="button" role="tab" id="play-tab-ocr" aria-selected={mode === "ocr"} aria-controls="play-panel" className={mode === "ocr" ? "active" : ""} onClick={() => setMode("ocr")}><FileText size={14} /> OCR <span>Pages</span></button>
-      <button type="button" role="tab" id="play-tab-moderation" aria-selected={mode === "moderation"} aria-controls="play-panel" className={mode === "moderation" ? "active" : ""} onClick={() => setMode("moderation")}><ShieldCheck size={14} /> Moderation <span>Text rules</span></button>
-      <button type="button" role="tab" id="play-tab-extract" aria-selected={mode === "extract"} aria-controls="play-panel" className={mode === "extract" ? "active" : ""} onClick={() => setMode("extract")}><Globe size={14} /> Extract <span>Web reader</span></button>
-      <button type="button" role="tab" id="play-tab-translation" aria-selected={mode === "translation"} aria-controls="play-panel" className={mode === "translation" ? "active" : ""} onClick={() => setMode("translation")}><Languages size={14} /> Translation <span>MyMemory</span></button>
-      <button type="button" role="tab" id="play-tab-search" aria-selected={mode === "search"} aria-controls="play-panel" className={mode === "search" ? "active" : ""} onClick={() => setMode("search")}><Search size={14} /> Search <span>Web</span></button>
+    <div className="playground-modebar" role="tablist" aria-label="Playground endpoint type" aria-orientation="horizontal">
+      {PLAYGROUND_LANES.map((lane) => <div className="playground-lane" key={lane.label} role="presentation">
+        <span className="playground-lane-label" aria-hidden="true">{lane.label}</span>
+        <div className="playground-lane-tabs" role="presentation">
+          {lane.modes.map(({ mode: id, label, tag, Icon }) => <button key={id} type="button" role="tab" id={`play-tab-${id}`} aria-selected={mode === id} aria-controls="play-panel" tabIndex={mode === id ? 0 : -1} className={mode === id ? "active" : ""} onClick={() => setMode(id)} onKeyDown={(event) => moveTab(event, id)}><Icon size={14} /> {label} <span>{tag}</span></button>)}
+        </div>
+      </div>)}
     </div>
     <div id="play-panel" role="tabpanel" aria-labelledby={`play-tab-${mode}`}>
       {mode === "chat" ? <ChatPlayground models={models} onDone={onDone} /> : mode === "humanizer" ? <HumanizerLab onDone={onDone} /> : mode === "decisions" ? <DecisionPlayground onDone={onDone} /> : mode === "images" ? <ImagePlayground onDone={onDone} /> : mode === "ocr" ? <OcrPlayground onDone={onDone} /> : mode === "audio" ? <AudioPlayground onDone={onDone} /> : mode === "rerank" ? <RerankPlayground onDone={onDone} /> : mode === "documents" ? <DocumentPlayground onDone={onDone} /> : mode === "moderation" ? <ModerationPlayground onDone={onDone} /> : mode === "extract" ? <ExtractPlayground onDone={onDone} /> : mode === "translation" ? <TranslationPlayground onDone={onDone} /> : mode === "search" ? <SearchLab models={models} onDone={onDone} /> : <EmbeddingPlayground onDone={onDone} />}
