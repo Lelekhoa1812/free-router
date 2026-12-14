@@ -24,7 +24,7 @@ pnpm start --port 3107
 pnpm smoke:codex-agent
 ```
 
-For production, set `FREEROUTER_BASE_URL=https://free-router-olive.vercel.app` before the same probe. It uses six sequential synthetic checks (low effort by default; override with `FREEROUTER_REASONING_EFFORT`) with a 131,072-token output ceiling, deliberately returns one protocol error, and verifies the tool-issued final receipt. It never executes business MCP tools or shell commands. It fails immediately if a progress-only final answer arrives before all checks pass. This is a bounded model acceptance test; it cannot guarantee arbitrary tasks or unlimited-session reliability.
+For production, set `FREEROUTER_BASE_URL=https://free-router-mauve.vercel.app` before the same probe. It uses six sequential synthetic checks (low effort by default; override with `FREEROUTER_REASONING_EFFORT`) with a 131,072-token output ceiling, deliberately returns one protocol error, and verifies the tool-issued final receipt. It never executes business MCP tools or shell commands. It fails immediately if a progress-only final answer arrives before all checks pass. This is a bounded model acceptance test; it cannot guarantee arbitrary tasks or unlimited-session reliability.
 
 ## A turn says its goal budget was exhausted
 

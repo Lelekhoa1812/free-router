@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const envPath = join(root, '.env');
-const appUrl = (process.env.FREEROUTER_APP_URL || 'https://free-router-olive.vercel.app').replace(/\/$/, '');
+const appUrl = (process.env.FREEROUTER_APP_URL || 'https://free-router-mauve.vercel.app').replace(/\/$/, '');
 const chromePath = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const profileDir = process.env.KEY_PULL_PROFILE || join(homedir(), '.free-router-key-pull-profile');
 const debugPort = Number(process.env.KEY_PULL_DEBUG_PORT || 9333);

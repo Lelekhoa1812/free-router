@@ -2,7 +2,7 @@
 // Live check of /v1/audio/speech and /v1/audio/transcriptions on a deployed FreeRouter.
 // Needs a client key with the `audio` scope in FREEROUTER_API_KEY. The key is never printed.
 // Usage: FREEROUTER_API_KEY=sk-fr-... node scripts/fish-audio-smoke.mjs
-const appUrl = (process.env.FREEROUTER_APP_URL || 'https://free-router-olive.vercel.app').replace(/\/$/, '');
+const appUrl = (process.env.FREEROUTER_APP_URL || 'https://free-router-mauve.vercel.app').replace(/\/$/, '');
 const key = process.env.FREEROUTER_API_KEY;
 if (!key) throw new Error('Set FREEROUTER_API_KEY to a client key with the audio scope.');
 

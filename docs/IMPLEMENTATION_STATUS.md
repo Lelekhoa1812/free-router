@@ -64,6 +64,10 @@ Last reviewed: 9 December 2026.
 | Real quota/concurrency/fault suite | Local Redis integration | Quota ledger and route tests run against mocked Redis; `pnpm test:quota:redis` runs concurrent reserve/settle through an Upstash-compatible HTTP fixture over a real Redis, includes two independent worker processes sharing one window, and uses a Redis 7.2.5 service container in CI. Multi-instance deployment races, eviction, epoch-loss, isolated Mongo concurrency and fault-injection gates remain |
 | Live capability certification | Initial probe snapshot only | Re-run bounded current probes; no capability should be considered newly certified from this table |
 
+## Production moved to a new Vercel account (2026-12-14)
+
+The old project `free-router-olive.vercel.app` began returning 402 `DEPLOYMENT_DISABLED`. Production now runs at `https://free-router-mauve.vercel.app` on the `liam-4657` Vercel project with a fresh MongoDB database `freerouter_prod`, new `STATE_ENCRYPTION_KEY`, `CLIENT_KEY_HASH_SECRET`, admin and cron secrets, and provider keys re-seeded with `scripts/seed-provider-credentials.ts` (91 of 101 probed healthy; Groq and APInex slots were "unknown"). Client keys, logs and admin users from the old database were not carried over, so every client needs a new key. Evidence recorded below this entry that names the old URL was gathered on the old deployment.
+
 ## Production incident: Redis allowance spent (2026-12-11)
 
 - Upstash refused scripts and writes with `ERR max requests limit exceeded. Limit: 500000, Usage: 500000`. Chat, search, extract and research all failed: chat with that message, search with 503 `dependency_unavailable`, research with 503 before it started. Mongo was unaffected.
