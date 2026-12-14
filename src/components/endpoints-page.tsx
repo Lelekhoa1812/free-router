@@ -30,9 +30,7 @@ export function EndpointsPage() {
         const response = await fetch("/api/public/config", { cache: "no-store" });
         if (response.ok) {
           const data = await response.json();
-          if (data.baseUrl) {
-            setBaseUrl(data.baseUrl.replace(/\/$/, "") + "/v1");
-          }
+          setBaseUrl((data.baseUrl || window.location.origin).replace(/\/$/, "") + "/v1");
         }
       } catch {
         // Ignore errors, will use empty string
