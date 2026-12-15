@@ -3,7 +3,7 @@ import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { buildHumanizerChatBody, HumanizerRequestError } from "@/lib/humanizer/request";
 import { humanizerModels, HUMANIZER_ALIAS, HUMANIZER_EXCLUDED } from "@/lib/humanizer/models";
 import { HUMANIZER_PROMPT_VERSION } from "@/lib/humanizer/prompt";
-import { MODEL_CATALOG } from "@/lib/models/catalog";
+import { MODEL_CATALOG, ALIASES, MODEL_BY_ID } from "@/lib/models/catalog";
 import { callChatInProcess, PLAYGROUND_KEY } from "@/lib/internal-chat";
 
 export const runtime = "nodejs";
@@ -33,8 +33,18 @@ export async function POST(request: Request) {
     if (error instanceof HumanizerRequestError) return jsonError(error.status, error.message, error.code, undefined, error.param);
     throw error;
   }
+  // Determine the model's maxOutput cap from the catalog
+  const modelId = String(built.body.model);
+  const candidateIds = ALIASES[modelId] || [modelId];
+  let modelMaxOutput = 8192; // default safety cap
+  for (const id of candidateIds) {
+    const profile = MODEL_BY_ID.get(id);
+    if (profile && profile.status === "ready" && profile.text === "passed" && profile.maxOutput !== null && profile.maxOutput > modelMaxOutput) {
+      modelMaxOutput = profile.maxOutput;
+    }
+  }
   const outputLimit = (built.body.max_completion_tokens ?? built.body.max_tokens) as number | undefined;
-  if (outputLimit !== undefined && (!Number.isInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)) return jsonError(400, "Output budget must be an integer between 1 and 8,192 tokens.", "invalid_output_budget");
+  if (outputLimit !== undefined && (!Number.isInteger(outputLimit) || outputLimit < 1 || outputLimit > modelMaxOutput)) return jsonError(400, `Output budget must be an integer between 1 and ${modelMaxOutput.toLocaleString()} tokens.`, "invalid_output_budget");
   const response = await callChatInProcess({ origin: new URL(request.url).origin, key: PLAYGROUND_KEY, body: built.body, signal: request.signal });
   const headers = new Headers(response.headers);
   headers.set("x-freerouter-humanizer", `${built.mode}; prompt=${HUMANIZER_PROMPT_VERSION}`);

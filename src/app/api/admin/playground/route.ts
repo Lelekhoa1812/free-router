@@ -29,8 +29,18 @@ export async function POST(request: Request) {
   let body: any;
   try {
     body = translateChatRequest(await readJson(request));
+    // Determine the model's maxOutput cap from the catalog
+    const modelId = body.model;
+    const candidateIds = ALIASES[modelId] || [modelId];
+    let modelMaxOutput = 8192; // default safety cap
+    for (const id of candidateIds) {
+      const profile = MODEL_BY_ID.get(id);
+      if (profile && profile.status === "ready" && profile.text === "passed" && profile.maxOutput !== null && profile.maxOutput > modelMaxOutput) {
+        modelMaxOutput = profile.maxOutput;
+      }
+    }
     const outputLimit = body.max_completion_tokens ?? body.max_tokens;
-    if (outputLimit !== undefined && (!Number.isInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)) return jsonError("Output budget must be an integer between 1 and 8,192 tokens.", "invalid_output_budget", 400);
+    if (outputLimit !== undefined && (!Number.isInteger(outputLimit) || outputLimit < 1 || outputLimit > modelMaxOutput)) return jsonError(`Output budget must be an integer between 1 and ${modelMaxOutput.toLocaleString()} tokens.`, "invalid_output_budget", 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid request";
     if (message === "body_too_large") return jsonError("Request body exceeds 4 MiB.", "request_too_large", 413);

@@ -122,8 +122,26 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
             if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
             const credentials=await getProviderCredentials(profile.provider);
             if(!credentials.length)continue;
-            const ranked=await Promise.all(credentials.map(async c=>{const [h,b]=await Promise.all([db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:c.fingerprint}),db.collection<any>("model_bindings").findOne({provider:profile.provider,model:profile.upstream,fingerprint:c.fingerprint})]);return{c,rank:b?.status==="healthy"?0:h?.authStatus==="healthy"?1:2};}));
+            
+            // Bulk fetch credential health and model bindings - eliminates N+1 queries
+            const fingerprints = credentials.map(c => c.fingerprint);
+            const [healthRows, bindingRows] = await Promise.all([
+              db.collection<any>("credential_health").find({provider: profile.provider, fingerprint: {$in: fingerprints}}).toArray(),
+              db.collection<any>("model_bindings").find({provider: profile.provider, model: profile.upstream, fingerprint: {$in: fingerprints}}).toArray()
+            ]);
+            const healthMap = new Map(healthRows.map(h => [h.fingerprint, h]));
+            const bindingMap = new Map(bindingRows.map(b => [b.fingerprint, b]));
+            
+            const ranked = credentials.map(c => {
+              const binding = bindingMap.get(c.fingerprint);
+              const health = healthMap.get(c.fingerprint);
+              return {c, rank: binding?.status==="healthy"?0:health?.authStatus==="healthy"?1:2};
+            });
             const ordered=[0,1,2].flatMap(rank=>{const group=ranked.filter(x=>x.rank===rank).map(x=>x.c);if(!group.length)return[];const start=(Date.now()+profile.id.length+rank)%group.length;return [...group.slice(start),...group.slice(0,start)]});
+            
+            // Hoist request body building outside credential loop
+            const baseBody = providerRequestBody(profile, input, alias);
+            
             for(const credential of ordered){
               if(dispatched>=MAX_UPSTREAM_ATTEMPTS||aborter.signal.aborted)break;
               if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));break;}
@@ -131,9 +149,9 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
               const scopes=["global",`client:${keyId}`,`provider:${profile.provider}:account:${credential.slot}`,`binding:${profile.id}:${credential.slot}`];
               let attemptIndex = dispatched;
               try{
-                const health=await db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:credential.fingerprint});
+                const health = healthMap.get(credential.fingerprint);
                 if(health&&(health.paused===true||health.authStatus==="invalid"||(health.cooldownUntil&&new Date(health.cooldownUntil)>new Date())))continue;
-                const binding=await db.collection<any>("model_bindings").findOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint});
+                const binding = bindingMap.get(credential.fingerprint);
                 if(binding?.status==="unavailable"||(binding?.cooldownUntil&&new Date(binding.cooldownUntil)>new Date())||((input.response_format as any)?.type==="json_schema"&&binding?.schemaStatus==="failed")||(input.tools as any[]|undefined)?.some(t=>t.function?.strict===true&&binding?.schemaStatus==="failed"))continue;
                 const admission=await checkAdmission(scopes,lease);
                 if(!admission.allowed){failures.push(verdictFor(429,"429:admission_denied"));continue;}
@@ -144,7 +162,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 dispatched++;
                 attemptIndex = dispatched - 1;
                 await db.collection<any>("requests").updateOne({requestId:rid},{$push:{attempts:{model:profile.id,provider:profile.provider,credentialSlot:credential.slot,status:"dispatched",startedAt:new Date()}},$set:{status:"connecting",model:profile.id,provider:profile.provider,credentialSlot:credential.slot}} as any);
-                const body=providerRequestBody(profile,input,alias);
+                const body = baseBody;
                 const requestStartedAt=new Date();
                 const upstream=await upstreamChat(profile,credential,body,aborter.signal);
                 if(!upstream.ok||!upstream.body){
@@ -287,8 +305,26 @@ export async function POST(request: Request) {
     if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
     const credentials = await getProviderCredentials(profile.provider);
     if (!credentials.length) continue;
-    const ranked=await Promise.all(credentials.map(async c=>{const [h,b]=await Promise.all([db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:c.fingerprint}),db.collection<any>("model_bindings").findOne({provider:profile.provider,model:profile.upstream,fingerprint:c.fingerprint})]);return{c,rank:b?.status==="healthy"?0:h?.authStatus==="healthy"?1:2,b}}));
+    
+    // Bulk fetch credential health and model bindings - eliminates N+1 queries
+    const fingerprints = credentials.map(c => c.fingerprint);
+    const [healthRows, bindingRows] = await Promise.all([
+      db.collection<any>("credential_health").find({provider: profile.provider, fingerprint: {$in: fingerprints}}).toArray(),
+      db.collection<any>("model_bindings").find({provider: profile.provider, model: profile.upstream, fingerprint: {$in: fingerprints}}).toArray()
+    ]);
+    const healthMap = new Map(healthRows.map(h => [h.fingerprint, h]));
+    const bindingMap = new Map(bindingRows.map(b => [b.fingerprint, b]));
+    
+    const ranked = credentials.map(c => {
+      const binding = bindingMap.get(c.fingerprint);
+      const health = healthMap.get(c.fingerprint);
+      return {c, rank: binding?.status==="healthy"?0:health?.authStatus==="healthy"?1:2, binding: bindingMap.get(c.fingerprint)};
+    });
     const ordered=[0,1,2].flatMap(rank=>{const group=ranked.filter(x=>x.rank===rank).map(x=>x.c);if(!group.length)return[];const start=(Date.now()+profile.id.length+rank)%group.length;return [...group.slice(start),...group.slice(0,start)]});
+    
+    // Hoist request body building outside credential loop
+    const baseBody = providerRequestBody(profile, input, alias);
+    
     for (const credential of ordered) {
       if(dispatched>=MAX_UPSTREAM_ATTEMPTS||Date.now()>budgetEndsAt||request.signal.aborted)break;
       if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));break;}
@@ -301,14 +337,16 @@ export async function POST(request: Request) {
       let attemptTools: any;
       let attemptOutcome: "completed" | "failed" | "cancelled" | "pre_dispatch" = "failed";
       try {
-        const health=await db.collection<any>("credential_health").findOne({provider:profile.provider,fingerprint:credential.fingerprint});if(health&&(health.paused===true||health.authStatus==="invalid"||(health.cooldownUntil&&new Date(health.cooldownUntil)>new Date())))continue;
-        const binding=await db.collection<any>("model_bindings").findOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint});if(binding?.status==="unavailable"||(binding?.cooldownUntil&&new Date(binding.cooldownUntil)>new Date())||((input.response_format as any)?.type==="json_schema"&&binding?.schemaStatus==="failed")||(input.tools as any[]|undefined)?.some(t=>t.function?.strict===true&&binding?.schemaStatus==="failed"))continue;
+        const health = healthMap.get(credential.fingerprint);
+        if(health&&(health.paused===true||health.authStatus==="invalid"||(health.cooldownUntil&&new Date(health.cooldownUntil)>new Date())))continue;
+        const binding = bindingMap.get(credential.fingerprint);
+        if(binding?.status==="unavailable"||(binding?.cooldownUntil&&new Date(binding.cooldownUntil)>new Date())||((input.response_format as any)?.type==="json_schema"&&binding?.schemaStatus==="failed")||(input.tools as any[]|undefined)?.some(t=>t.function?.strict===true&&binding?.schemaStatus==="failed"))continue;
         const admission = await checkAdmission(scopes, lease);
         if (!admission.allowed) continue; admitted = true;
         const quota = await reserveQuota({profile,slot:credential.slot,estimate:promptTokens+estimateOutputReserve(input,profile),attemptId:lease});
         if (!quota.allowed) { failures.push(quotaVerdict(quota.reason,quota.retryAfterMs)); continue; }
         quotaReservation = quota.reservation;
-        const body = providerRequestBody(profile,input,alias);
+        const body = baseBody;
         dispatched++;
         const requestStartedAt=new Date();
         const upstream = await upstreamChat(profile, credential, body, request.signal);

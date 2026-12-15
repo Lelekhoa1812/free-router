@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Feather, ShieldCheck } from "lucide-react";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PlaygroundHeader, formatDuration, useRunClock, useServiceModels } from "@/components/playground-kit";
 import { findTells } from "@/lib/humanizer/tells";
+import { MODEL_BY_ID } from "@/lib/models/catalog";
 
 type Mode = "respond" | "rewrite";
 type Run = { requestId?: string; model?: string; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number }; finishReason?: string };
@@ -20,6 +21,7 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
   const [text, setText] = useState(SAMPLE_REWRITE);
   const [voice, setVoice] = useState("");
   const [maxTokens, setMaxTokens] = useState(2048);
+  const [maxTokensCap, setMaxTokensCap] = useState(8192);
   const [answer, setAnswer] = useState("");
   const [view, setView] = useState<"raw" | "preview">("raw");
   const [busy, setBusy] = useState(false);
@@ -29,6 +31,30 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const elapsed = useRunClock(busy, startedAt);
+
+  // Fetch the max output cap for the selected model
+  useEffect(() => {
+    async function fetchMaxOutput() {
+      try {
+        const res = await fetch("/api/admin/playground/humanizer", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          const modelData = data.data.find((m: any) => m.id === model);
+          if (modelData && modelData.context) {
+            // Use the model's maxOutput from the catalog
+            const profile = MODEL_BY_ID.get(model);
+            if (profile && profile.maxOutput) {
+              setMaxTokensCap(profile.maxOutput);
+            }
+          }
+        }
+      } catch {
+        // Ignore errors, keep default cap
+      }
+    }
+    if (model !== "fr-humanizer") fetchMaxOutput();
+    else setMaxTokensCap(131072); // fr-humanizer tries multiple models, use max possible
+  }, [model]);
 
   const inputTells = useMemo(() => mode === "rewrite" ? findTells(text) : [], [mode, text]);
   const outputTells = useMemo(() => answer ? findTells(answer) : [], [answer]);
@@ -90,7 +116,7 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
       <div className="play-controls">
         <label className="play-control">Mode<select className="field" value={mode} onChange={(event) => switchMode(event.target.value as Mode)} disabled={busy}><option value="rewrite">Rewrite · edit my text</option><option value="respond">Respond · answer my request</option></select></label>
         <label className="play-control">Model<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy || loading}>{models.map((item) => <option key={item.id} value={item.id}>{item.id === "fr-humanizer" ? "fr-humanizer · tries eligible models in order" : item.name || item.id}</option>)}</select></label>
-        <label className="play-control token-control">Output budget <span className="token-field"><input className="field" type="number" min={64} max={8192} step={256} value={maxTokens} onChange={(event) => setMaxTokens(Math.min(8192, Math.max(64, Number(event.target.value) || 64)))} disabled={busy} /><small>tokens max</small></span></label>
+        <label className="play-control token-control">Output budget <span className="token-field"><input className="field" type="number" min={64} max={maxTokensCap} step={256} value={maxTokens} onChange={(event) => setMaxTokens(Math.min(maxTokensCap, Math.max(64, Number(event.target.value) || 64)))} disabled={busy} /><small>tokens max</small></span></label>
       </div>
       <label className="play-control prompt-control">{mode === "rewrite" ? "Text to rewrite" : "Request"}<textarea className="field prompt-area" value={text} onChange={(event) => setText(event.target.value)} disabled={busy} placeholder={mode === "rewrite" ? "Paste text that sounds machine-written…" : "Ask for something to be written…"} /></label>
       {mode === "rewrite" && <p className="humanizer-tells-line" aria-live="polite">{count(inputTells) ? `${count(inputTells)} tells found in this text: ${inputTells.map((hit) => `${hit.label.toLowerCase()} ×${hit.count}`).join(", ")}` : "No mechanical tells found in this text."}</p>}

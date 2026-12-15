@@ -39,15 +39,27 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
   const [revealing, setRevealing] = useState(false);
   const [renaming, setRenaming] = useState<{ providerId: string; slot: number; value: string; initial: string } | null>(null);
   const [renamingBusy, setRenamingBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState<Set<string>>(new Set());
   const renameGuardRef = useRef(false);
+
+  function actionKey(providerId: string, slot: number, action: string) {
+    return `${providerId}:${slot}:${action}`;
+  }
 
   async function action(provider: Provider, slot: Slot, action: string) {
     if (action === "remove" && !window.confirm(`Remove ${provider.label} key slot ${slot.slot}? Requests will stop using it immediately.`)) return;
-    const response = await fetch("/api/admin/providers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: provider.id, slot: slot.slot, action }) });
-    if (!response.ok && action !== "retest") { onToast(`Could not ${action} provider key`); return; }
-    const result = action === "retest" ? await response.json().catch(() => ({})) : {};
-    await onRefresh();
-    onToast(action === "remove" ? "Provider key removed" : action === "retest" ? `Authentication retest: ${result.status || "error"}` : `Key ${action === "pause" ? "paused" : "resumed"}`);
+    const key = actionKey(provider.id, slot.slot, action);
+    if (actionBusy.has(key)) return;
+    setActionBusy(prev => { const next = new Set(prev); next.add(key); return next; });
+    try {
+      const response = await fetch("/api/admin/providers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: provider.id, slot: slot.slot, action }) });
+      if (!response.ok && action !== "retest") { onToast(`Could not ${action} provider key`); return; }
+      const result = action === "retest" ? await response.json().catch(() => ({})) : {};
+      await onRefresh();
+      onToast(action === "remove" ? "Provider key removed" : action === "retest" ? `Authentication retest: ${result.status || "error"}` : `Key ${action === "pause" ? "paused" : "resumed"}`);
+    } finally {
+      setActionBusy(prev => { const next = new Set(prev); next.delete(key); return next; });
+    }
   }
 
   function startRename(provider: Provider, slot: Slot) {
@@ -179,10 +191,10 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
             </div>
             <span className={`badge ${!slot.configured ? "muted-badge" : slot.health === "healthy" ? "green" : slot.health === "invalid" ? "red" : "amber"}`}><span className="dot"/>{!slot.configured ? "Empty" : slot.paused ? "Paused" : slot.health}</span>
             <div className="provider-key-actions">
-              {slot.configured && <button className="icon-button" title="Retest key" aria-label={`Retest ${provider.label} slot ${slot.slot}`} onClick={() => void action(provider, slot, "retest")}><Radio size={14}/></button>}
-              {slot.configured && <button className="icon-button" title={slot.paused ? "Resume key" : "Pause key"} aria-label={`${slot.paused ? "Resume" : "Pause"} ${provider.label} slot ${slot.slot}`} onClick={() => void action(provider, slot, slot.paused ? "resume" : "pause")}>{slot.paused ? <Check size={14}/> : <X size={14}/>}</button>}
+              {slot.configured && <button className="icon-button" title="Retest key" aria-label={`Retest ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, "retest"))} onClick={() => void action(provider, slot, "retest")}><Radio size={14}/></button>}
+              {slot.configured && <button className="icon-button" title={slot.paused ? "Resume key" : "Pause key"} aria-label={`${slot.paused ? "Resume" : "Pause"} ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, slot.paused ? "resume" : "pause"))} onClick={() => void action(provider, slot, slot.paused ? "resume" : "pause")}>{slot.paused ? <Check size={14}/> : <X size={14}/>}</button>}
               <button className="icon-button" title={slot.configured ? "Replace key" : "Add key"} aria-label={`${slot.configured ? "Replace" : "Add"} ${provider.label} slot ${slot.slot}`} onClick={() => { setError(""); setEditing({ provider, slot }); }}><KeyRound size={14}/></button>
-              {slot.configured && <button className="icon-button danger-icon" title="Remove key" aria-label={`Remove ${provider.label} slot ${slot.slot}`} onClick={() => void action(provider, slot, "remove")}><Trash2 size={14}/></button>}
+              {slot.configured && <button className="icon-button danger-icon" title="Remove key" aria-label={`Remove ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, "remove"))} onClick={() => void action(provider, slot, "remove")}><Trash2 size={14}/></button>}
             </div>
             {isDuplicated && <span className="provider-duplicate-tooltip" role="tooltip">{duplicateMessage}</span>}
           </div>;

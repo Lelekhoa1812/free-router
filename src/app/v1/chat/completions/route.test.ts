@@ -23,7 +23,13 @@ const mistralRoleProbe: ModelProfile = {
 describe("Chat Completions streaming startup",()=>{
   beforeEach(()=>{
     vi.clearAllMocks();
-    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
+    const collection={
+      findOne:vi.fn().mockResolvedValue(null),
+      find:vi.fn().mockReturnValue({toArray:vi.fn().mockResolvedValue([])}),
+      updateOne:vi.fn().mockResolvedValue({}),
+      insertOne:vi.fn().mockResolvedValue({}),
+      deleteOne:vi.fn().mockResolvedValue({})
+    };
     mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
     mocks.authenticateClient.mockResolvedValue({key:{_id:"client-test",allowJevRouting:false}});
     mocks.consumeInternalClient.mockReturnValue(undefined);
@@ -154,7 +160,8 @@ describe("Chat Completions streaming startup",()=>{
 
   it("keeps caller correlation ids out of admission and request accounting",async()=>{
     const insertOne=vi.fn().mockResolvedValue({});
-    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:vi.fn().mockResolvedValue({}),insertOne,deleteOne:vi.fn().mockResolvedValue({})};
+    const findMock = vi.fn().mockReturnValue({toArray: vi.fn().mockResolvedValue([])});
+    const collection={findOne:vi.fn().mockResolvedValue(null),find: findMock, updateOne:vi.fn().mockResolvedValue({}),insertOne,deleteOne:vi.fn().mockResolvedValue({})};
     mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
     mocks.upstreamChat.mockResolvedValue(new Response([
       `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:null}]})}\n\n`,
@@ -321,9 +328,10 @@ describe("Chat Completions streaming startup",()=>{
   });
 
   it("asks upstream for usage, records it, and keeps it out of streams the client did not request",async()=>{
-    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
+    const findMock = vi.fn().mockReturnValue({toArray: vi.fn().mockResolvedValue([])});
+    const collection={findOne:vi.fn().mockResolvedValue(null),find: findMock, updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
     mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
-    mocks.upstreamChat.mockImplementation(async()=>new Response([
+    mocks.upstreamChat.mockImplementation(async(_profile, _cred, body)=>new Response([
       `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:null}]})}\n\n`,
       `data: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:"stop"}],usage:{prompt_tokens:2,completion_tokens:1,total_tokens:3}})}\n\n`,
       "data: [DONE]\n\n",
@@ -365,7 +373,8 @@ describe("Chat Completions streaming startup",()=>{
       {provider:"google",slot:3,secret:"key-3",fingerprint:"fingerprint-3"},
     ]);
     const updates=vi.fn().mockResolvedValue({});
-    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:updates,insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
+    const findMock = vi.fn().mockReturnValue({toArray: vi.fn().mockResolvedValue([])});
+    const collection={findOne:vi.fn().mockResolvedValue(null),find: findMock, updateOne:updates,insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
     mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
     mocks.upstreamChat.mockResolvedValue(new Response(JSON.stringify({error:{message:"model experiencing high demand"}}),{status:503}));
     const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
@@ -409,7 +418,8 @@ describe("Chat Completions model and key rotation",()=>{
   beforeEach(()=>{
     vi.clearAllMocks();
     mocks.upstreamChat.mockReset();
-    const collection={findOne:vi.fn().mockResolvedValue(null),updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
+    const findMock = vi.fn().mockReturnValue({toArray: vi.fn().mockResolvedValue([])});
+    const collection={findOne:vi.fn().mockResolvedValue(null),find: findMock, updateOne:vi.fn().mockResolvedValue({}),insertOne:vi.fn().mockResolvedValue({}),deleteOne:vi.fn().mockResolvedValue({})};
     mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
     mocks.authenticateClient.mockResolvedValue({key:{_id:"client-test",allowJevRouting:false}});
     mocks.consumeInternalClient.mockReturnValue(undefined);
