@@ -61,6 +61,41 @@ async function unbump(keys: Array<{ key: string; by: number }>) {
 }
 
 /**
+ * Batch bump multiple counters in a single bulkWrite operation.
+ * Returns an array of new values for each key.
+ */
+async function bumpBatch(items: Array<{ key: string; by: number; ttlMs: number }>, now = Date.now()): Promise<number[]> {
+  if (!items.length) return [];
+  const at = new Date(now);
+  const c = await coordination();
+  
+  const operations = items.map(({ key, by, ttlMs }) => ({
+    updateOne: {
+      filter: { _id: key },
+      update: [
+        { $set: {
+          n: { $cond: [alive(at), { $add: [{ $ifNull: ["$n", 0] }, by] }, by] },
+          expiresAt: { $cond: [alive(at), "$expiresAt", new Date(now + ttlMs)] },
+        } },
+      ],
+      upsert: true,
+    }
+  }));
+  
+  try {
+    await c.bulkWrite(operations, { ordered: false });
+    // Fetch the updated values
+    const keys = items.map(item => item.key);
+    const docs = await c.find({ _id: { $in: keys } }).toArray();
+    const docMap = new Map(docs.map(d => [d._id, Number(d.n ?? 0)]));
+    return keys.map(key => docMap.get(key) ?? 0);
+  } catch (error) {
+    // Fallback to individual bumps
+    return Promise.all(items.map(item => bump(item.key, item.by, item.ttlMs, now)));
+  }
+}
+
+/**
  * Sets `v` to `value` unless a live document already holds the key. Returns the
  * holder afterwards and when its hold ends.
  */
@@ -119,6 +154,56 @@ async function acquireLease(key: string, lease: string, limit: number, now: numb
 }
 
 /**
+ * Batch acquire multiple leases in a single bulkWrite operation.
+ * Returns an array of booleans indicating which leases were acquired.
+ * If any lease fails, previously acquired leases are released.
+ */
+async function acquireLeasesBatch(leaseKeys: string[], lease: string, limits: number[], now: number): Promise<boolean[]> {
+  const c = await coordination();
+  const live = { $filter: { input: { $ifNull: ["$leases", []] }, cond: { $gt: ["$$this.exp", now] } } };
+  
+  // Build bulk operations - each lease acquisition is an updateOne with pipeline
+  const operations = leaseKeys.map((key, index) => ({
+    updateOne: {
+      filter: { _id: key },
+      update: [
+        { $set: { leases: live } },
+        { $set: {
+          leases: { 
+            $cond: [{ $lt: [{ $size: "$leases" }, limits[index]] }, 
+              { $concatArrays: ["$leases", [{ $literal: { id: lease, exp: now + LEASE_MS } }]] }, 
+              "$leases"] 
+          },
+          expiresAt: new Date(now + LEASE_MS + 30_000),
+        } },
+      ],
+      upsert: true,
+    }
+  }));
+  
+  try {
+    const result = await c.bulkWrite(operations, { ordered: false });
+    // We need to check which leases were actually acquired
+    // Since bulkWrite doesn't return individual document results for updateOne with pipeline,
+    // we need to fetch the documents to verify
+    const docs = await c.find({ _id: { $in: leaseKeys } }).toArray();
+    const docMap = new Map(docs.map(d => [d._id, d]));
+    
+    return leaseKeys.map(key => {
+      const doc = docMap.get(key);
+      return Boolean(doc?.leases?.some(l => l.id === lease));
+    });
+  } catch (error) {
+    // If bulkWrite fails, try individual upserts as fallback
+    const results: boolean[] = [];
+    for (let i = 0; i < leaseKeys.length; i++) {
+      results.push(await acquireLease(leaseKeys[i], lease, limits[i], now));
+    }
+    return results;
+  }
+}
+
+/**
  * Admits a call when every concurrency scope has room and every minute window
  * is under its limit. Leases are taken first, so a call refused for
  * concurrency spends no rate allowance; a refusal undoes what it took.
@@ -126,16 +211,20 @@ async function acquireLease(key: string, lease: string, limit: number, now: numb
 export async function checkAdmission(scopes: string[], leaseId: string, limits: AdmissionLimits = {}, now = Date.now()) {
   const leaseKeys = coordinationKeys(scopes);
   const { rate, concurrency } = admissionLimits(scopes, limits);
-  const held: string[] = [];
-  for (const [index, key] of leaseKeys.entries()) {
-    if (!await acquireLease(key, leaseId, concurrency[index], now)) {
-      await dropLeases(held, leaseId);
-      return { allowed: false, retryAfter: 2 };
-    }
-    held.push(key);
+  
+  // Batch acquire all leases in a single bulkWrite operation
+  const acquired = await acquireLeasesBatch(leaseKeys, leaseId, concurrency, now);
+  const held = leaseKeys.filter((_, index) => acquired[index]);
+  
+  if (held.length !== leaseKeys.length) {
+    // Some leases failed, release any that were acquired
+    await dropLeases(held, leaseId);
+    return { allowed: false, retryAfter: 2 };
   }
+  
   const rateKeys = rateWindowKeys(scopes, now);
-  const counts = await Promise.all(rateKeys.map(key => bump(key, 1, 120_000, now)));
+  const rateItems = rateKeys.map((key, index) => ({ key, by: 1, ttlMs: 120_000 }));
+  const counts = await bumpBatch(rateItems, now);
   if (counts.some((count, index) => count > rate[index])) {
     await unbump(rateKeys.map(key => ({ key, by: 1 })));
     await dropLeases(held, leaseId);
@@ -149,9 +238,11 @@ async function dropLeases(keys: string[], leaseId: string) {
   await (await coordination()).updateMany({ _id: { $in: keys } }, { $pull: { leases: { id: leaseId } } });
 }
 
-/** Frees a request's concurrency leases in one update. */
+/** Frees a request's concurrency leases in one bulk update. */
 export async function releaseAdmission(scopes: string[], leaseId: string) {
-  await dropLeases(coordinationKeys(scopes), leaseId);
+  const keys = coordinationKeys(scopes);
+  if (!keys.length) return;
+  await (await coordination()).updateMany({ _id: { $in: keys } }, { $pull: { leases: { id: leaseId } } });
 }
 
 /** Claims a per-key spacing window. Returns 0 when the caller may go now, or the milliseconds to wait. */
