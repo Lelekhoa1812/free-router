@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ authenticateClient: vi.fn(), dispatchProviderRequest: vi.fn(), useDailyBudget: vi.fn() }));
-vi.mock("@/lib/auth/client", () => ({ authenticateClient: mocks.authenticateClient }));
+vi.mock("@/lib/auth/client", () => ({ authenticateClient: mocks.authenticateClient, consumeInternalClient: () => undefined }));
 vi.mock("@/lib/providers/provider-routing", () => ({ dispatchProviderRequest: mocks.dispatchProviderRequest }));
 vi.mock("@/lib/coordination", () => ({ useDailyBudget: mocks.useDailyBudget }));
 

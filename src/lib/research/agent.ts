@@ -1,4 +1,5 @@
 import { asString, asStringList, parseJsonObject, stripThinking } from "@/lib/research/json";
+import type { ResearchOrchestrator } from "@/lib/research/orchestrator";
 
 /**
  * A multi-round web research agent built from plain chat calls, a search API and a page reader.
@@ -25,6 +26,8 @@ export interface ResearchSettings {
   deadlineAt: number;
   /** Today's date as YYYY-MM-DD, so plans and queries can reason about recency. */
   today: string;
+  /** Hard ceiling on model calls for the whole run (planner, readers, verifier, writer, reviewer). */
+  maxLlmCalls?: number;
 }
 
 export interface ChatCall { role: ResearchRole; model: string; system: string; user: string; maxTokens: number; timeoutMs: number; signal?: AbortSignal }
@@ -38,6 +41,8 @@ export interface ResearchDeps {
   search(input: { model: string; query: string; numResults: number; signal?: AbortSignal }): Promise<SearchResult>;
   read(input: { hits: SearchHit[]; maxChars: number; signal?: AbortSignal }): Promise<ReadResult[]>;
   now(): number;
+  /** Optional decision model (Jev) that may veto an early stop. Absent or failing, the deterministic verdict stands. */
+  orchestrator?: ResearchOrchestrator;
 }
 
 export interface SubQuestion { id: string; question: string }
@@ -80,7 +85,7 @@ export interface ResearchMetrics {
 }
 
 /** Typed states for a run that finished with less than it set out to do; the UI and callers disclose them. */
-export type DegradedCode = "PLAN_UNAVAILABLE" | "SEARCH_FAILED" | "READS_FAILED" | "NO_EVIDENCE" | "VERIFY_UNAVAILABLE" | "TIME_BUDGET" | "WRITER_FALLBACK" | "REVIEW_UNAVAILABLE" | "REVIEW_SKIPPED" | "REVISION_DISCARDED";
+export type DegradedCode = "PLAN_UNAVAILABLE" | "SEARCH_FAILED" | "READS_FAILED" | "NO_EVIDENCE" | "VERIFY_UNAVAILABLE" | "TIME_BUDGET" | "CALL_BUDGET" | "WRITER_FALLBACK" | "REVIEW_UNAVAILABLE" | "REVIEW_SKIPPED" | "REVISION_DISCARDED" | "ORCHESTRATOR_UNAVAILABLE";
 export interface Degraded { code: DegradedCode; detail: string }
 
 export type ResearchEvent =
@@ -92,6 +97,7 @@ export type ResearchEvent =
   | { type: "read"; round: number; sourceId: number; ok: boolean; chars: number; truncated: boolean; source?: "reader" | "provider"; error?: string }
   | { type: "notes"; round: number; sourceId: number; added: number; relevant: boolean; rejected?: number }
   | { type: "verify"; round: number; coverage: Coverage[]; conflicts: string[]; sufficient: boolean; nextQueries: string[] }
+  | { type: "decision"; round: number; source: "jev" | "deterministic"; sufficient: boolean; probability: number | null; reason: string }
   | { type: "draft"; revision: number; chars: number }
   | { type: "review"; review: Review }
   | { type: "final"; report: string; sources: Source[]; notes: Note[]; coverage: Coverage[]; review: Review | null; metrics: ResearchMetrics; stopReason: string; degraded: Degraded[] };
@@ -252,12 +258,14 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
     for (const [index, model] of chain.entries()) {
       if (index < startAt) continue;
       if (aborted()) throw new Error("Cancelled");
+      if (settings.maxLlmCalls !== undefined && metrics.llmCalls >= settings.maxLlmCalls) { degrade("CALL_BUDGET", `The run reached its limit of ${settings.maxLlmCalls} model calls.`); throw new Error("The model call budget is used up."); }
       const timeoutMs = Math.min(ROLE_TIMEOUT_MS[role], until - deps.now());
       if (timeoutMs < MIN_CALL_MS) { failure = "No time was left for this step."; break; }
       const started = deps.now();
+      // Counted before the await: readers run in parallel, and a count taken after the reply let them overshoot the budget.
+      metrics.llmCalls += 1;
       try {
         const result = await deps.chat({ role, model, system, user, maxTokens, timeoutMs, signal });
-        metrics.llmCalls += 1;
         metrics.promptTokens += result.usage?.prompt_tokens ?? 0;
         metrics.completionTokens += result.usage?.completion_tokens ?? 0;
         lastModelError = "";
@@ -265,7 +273,6 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
         emit({ type: "llm", role, model, resolvedModel: result.resolvedModel, durationMs: result.durationMs, promptTokens: result.usage?.prompt_tokens ?? null, completionTokens: result.usage?.completion_tokens ?? null, ok: true });
         return stripThinking(result.content);
       } catch (error) {
-        metrics.llmCalls += 1;
         failure = error instanceof Error ? (error.name === "TimeoutError" ? `${model} took longer than ${Math.round(timeoutMs / 1000)} s` : error.message) : "Model call failed";
         lastModelError = failure;
         emit({ type: "llm", role, model, resolvedModel: "", durationMs: deps.now() - started, promptTokens: null, completionTokens: null, ok: false, error: failure });
@@ -468,7 +475,18 @@ export async function runResearch(settings: ResearchSettings, deps: ResearchDeps
     });
     conflicts = asStringList(verdict?.conflicts, 6, 400);
     const nextQueries = lastRound ? [] : asStringList(verdict?.next_queries, settings.queriesPerRound, 200).filter((query) => !askedQueries.has(normalizeQuery(query)));
-    const sufficient = verdict?.sufficient === true || coverage.every((item) => item.status === "answered");
+    const verifierSufficient = verdict?.sufficient === true || coverage.every((item) => item.status === "answered");
+    let sufficient = verifierSufficient;
+    // The orchestrator may only veto an early stop: it cannot stop a run that the coverage check has not finished.
+    if (verifierSufficient && deps.orchestrator && !lastRound && !aborted() && remaining() > WRITE_RESERVE_MS + 10_000) {
+      emit({ type: "phase", phase: "decide", round, message: `Round ${round}: asking the decision model whether to stop` });
+      const decision = await deps.orchestrator.decideSufficiency({ question: settings.question, round, coverage, noteCount: notes.length, sourceCount: sources.size, notesBlock: notesBlock(60) }).catch(() => null);
+      if (decision) {
+        emit({ type: "decision", round, source: decision.source, sufficient: decision.sufficient, probability: decision.probability, reason: decision.reason });
+        // A veto keeps the run going only when there are queries to run; otherwise the run stops as the verifier judged.
+        sufficient = verifierSufficient && (decision.sufficient || nextQueries.length === 0);
+      } else degrade("ORCHESTRATOR_UNAVAILABLE", "The decision model gave no usable answer; the verifier's verdict was used.");
+    }
     emit({ type: "verify", round, coverage, conflicts, sufficient, nextQueries });
     if (sufficient) { stopReason = "Verifier judged the evidence sufficient"; break; }
     if (!nextQueries.length) { stopReason = lastRound ? "Rounds used up" : "Verifier found no new queries to try"; break; }

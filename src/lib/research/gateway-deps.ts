@@ -4,7 +4,9 @@ import { bindInternalClient, type ClientKey } from "@/lib/auth/client";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
 import { dispatchSearch } from "@/lib/providers/search-routing";
 import { readSearchResults } from "@/lib/providers/search-reading";
+import { POST as decisionsRoute } from "@/app/v1/decisions/route";
 import type { ChatCall, ResearchDeps } from "@/lib/research/agent";
+import type { DecisionCall, ResearchOrchestrator } from "@/lib/research/orchestrator";
 
 /**
  * The Playground's research agent. Its model calls go through the gateway's own chat route in process,
@@ -15,7 +17,7 @@ import type { ChatCall, ResearchDeps } from "@/lib/research/agent";
 export const RESEARCH_CLIENT_ID = "admin-playground-research";
 const AGENT_KEY: ClientKey = { _id: new ObjectId("00000000000000000000a9e7"), name: "Playground research agent", scopes: ["chat"], status: "active", allowJevRouting: false };
 
-export function chatDep(origin: string): ResearchDeps["chat"] {
+export function chatDep(origin: string, key: ClientKey = AGENT_KEY): ResearchDeps["chat"] {
   return async (call: ChatCall) => {
     const started = Date.now();
     const internal = new Request(`${origin}/v1/chat/completions`, {
@@ -30,7 +32,7 @@ export function chatDep(origin: string): ResearchDeps["chat"] {
       }),
       signal: AbortSignal.any([AbortSignal.timeout(call.timeoutMs), ...(call.signal ? [call.signal] : [])]),
     });
-    bindInternalClient(internal, AGENT_KEY);
+    bindInternalClient(internal, key);
     const response = await chatCompletions(internal);
     const body = await response.json().catch(() => null) as any;
     if (!response.ok) throw new Error(body?.error?.message ? `${body.error.message} (HTTP ${response.status})` : `Model call failed (HTTP ${response.status})`);
@@ -40,13 +42,13 @@ export function chatDep(origin: string): ResearchDeps["chat"] {
   };
 }
 
-export function searchDep(requestId: string): ResearchDeps["search"] {
+export function searchDep(requestId: string, clientId: string = RESEARCH_CLIENT_ID): ResearchDeps["search"] {
   let count = 0;
   return async ({ model, query, numResults, signal }) => {
     const profile = SEARCH_MODEL_BY_ID.get(model);
     if (!profile) throw new Error(`${model} is not a search model.`);
     const started = Date.now();
-    const result = await dispatchSearch({ requestId: `${requestId}_s${++count}`, clientId: RESEARCH_CLIENT_ID, model: profile, request: { model, query: query.slice(0, 400), numResults, contents: "highlights" }, signal });
+    const result = await dispatchSearch({ requestId: `${requestId}_s${++count}`, clientId, model: profile, request: { model, query: query.slice(0, 400), numResults, contents: "highlights" }, signal });
     if (!result.ok) {
       const body = await result.response.json().catch(() => null) as any;
       throw new Error(body?.error?.message || `Search failed (HTTP ${result.response.status})`);
@@ -60,13 +62,13 @@ export function searchDep(requestId: string): ResearchDeps["search"] {
   };
 }
 
-export function readDep(requestId: string, deadlineAt: number): ResearchDeps["read"] {
+export function readDep(requestId: string, deadlineAt: number, clientId: string = RESEARCH_CLIENT_ID): ResearchDeps["read"] {
   let round = 0;
   return async ({ hits, maxChars, signal }) => {
     round += 1;
     const outcomes = await readSearchResults({
       requestId: `${requestId}_p${round}`,
-      clientId: RESEARCH_CLIENT_ID,
+      clientId,
       results: hits.map((hit) => ({ title: hit.title, url: hit.url, publishedDate: hit.publishedDate, author: null, favicon: null, ...(hit.text ? { text: hit.text } : {}) })),
       count: hits.length,
       maxChars,
@@ -81,7 +83,29 @@ export function readDep(requestId: string, deadlineAt: number): ResearchDeps["re
 }
 
 
-/** The research agent's dependencies wired to the gateway's real chat, search and Reader routes. */
-export function gatewayResearchDeps(input: { origin: string; requestId: string; deadlineAt: number }): ResearchDeps {
-  return { chat: chatDep(input.origin), search: searchDep(input.requestId), read: readDep(input.requestId, input.deadlineAt), now: Date.now };
+/** One Decisions request through the gateway's own route in process, under the caller's already-authenticated key. */
+export function decisionDep(origin: string, key: ClientKey): DecisionCall {
+  return async (body) => {
+    const internal = new Request(`${origin}/v1/decisions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
+    bindInternalClient(internal, key);
+    const response = await decisionsRoute(internal).catch(() => null);
+    if (!response || !response.ok) return { ok: false, body: null };
+    return { ok: true, body: await response.json().catch(() => null) };
+  };
+}
+
+/**
+ * The research agent's dependencies wired to the gateway's real chat, search and Reader routes. With a client key, every
+ * call is admitted and recorded under that key; without one, the Playground's fixed internal key is used.
+ */
+export function gatewayResearchDeps(input: { origin: string; requestId: string; deadlineAt: number; key?: ClientKey; orchestrator?: ResearchOrchestrator }): ResearchDeps {
+  const key = input.key ?? AGENT_KEY;
+  const clientId = input.key ? input.key._id.toString() : RESEARCH_CLIENT_ID;
+  return {
+    chat: chatDep(input.origin, key),
+    search: searchDep(input.requestId, clientId),
+    read: readDep(input.requestId, input.deadlineAt, clientId),
+    now: Date.now,
+    ...(input.orchestrator ? { orchestrator: input.orchestrator } : {}),
+  };
 }

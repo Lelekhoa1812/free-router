@@ -1,4 +1,4 @@
-import { authenticateClient } from "@/lib/auth/client";
+import { authenticateClient, consumeInternalClient } from "@/lib/auth/client";
 import { env } from "@/lib/env";
 import { randomUUID } from "node:crypto";
 import { callSystemOne, decisionToSystemOne, mapUpstreamError, systemOneToDecision } from "@/lib/jev";
@@ -11,7 +11,11 @@ import { chatDecisionCaller } from "@/lib/internal-chat";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const auth = await authenticateClient(request, "decisions");
+  // In-process callers (the research agent) bind the already-authenticated client key; a header cannot do this.
+  const internalClient = consumeInternalClient(request);
+  const auth = internalClient
+    ? (internalClient.scopes.includes("decisions") ? { key: internalClient } : { error: "insufficient_scope" as const })
+    : await authenticateClient(request, "decisions");
   if ("error" in auth) return jsonError(401, "Invalid API key", "invalid_api_key");
 
   let body: any;
