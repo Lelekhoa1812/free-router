@@ -83,12 +83,18 @@ export function readDep(requestId: string, deadlineAt: number, clientId: string 
 }
 
 
+/** A decision must return within this time or the run continues on the verifier verdict. */
+export const DECISION_TIMEOUT_MS = 30_000;
+
 /** One Decisions request through the gateway's own route in process, under the caller's already-authenticated key. */
 export function decisionDep(origin: string, key: ClientKey): DecisionCall {
   return async (body) => {
     const internal = new Request(`${origin}/v1/decisions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
     bindInternalClient(internal, key);
-    const response = await decisionsRoute(internal).catch(() => null);
+    // The decisions route waits up to 90 s on Jev and does not take this request's signal, so the run bounds the wait itself.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), DECISION_TIMEOUT_MS); });
+    const response = await Promise.race([decisionsRoute(internal).catch(() => null), timedOut]).finally(() => clearTimeout(timer));
     if (!response || !response.ok) return { ok: false, body: null };
     return { ok: true, body: await response.json().catch(() => null) };
   };
