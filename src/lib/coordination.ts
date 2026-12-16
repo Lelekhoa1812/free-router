@@ -61,41 +61,6 @@ async function unbump(keys: Array<{ key: string; by: number }>) {
 }
 
 /**
- * Batch bump multiple counters in a single bulkWrite operation.
- * Returns an array of new values for each key.
- */
-async function bumpBatch(items: Array<{ key: string; by: number; ttlMs: number }>, now = Date.now()): Promise<number[]> {
-  if (!items.length) return [];
-  const at = new Date(now);
-  const c = await coordination();
-  
-  const operations = items.map(({ key, by, ttlMs }) => ({
-    updateOne: {
-      filter: { _id: key },
-      update: [
-        { $set: {
-          n: { $cond: [alive(at), { $add: [{ $ifNull: ["$n", 0] }, by] }, by] },
-          expiresAt: { $cond: [alive(at), "$expiresAt", new Date(now + ttlMs)] },
-        } },
-      ],
-      upsert: true,
-    }
-  }));
-  
-  try {
-    await c.bulkWrite(operations, { ordered: false });
-    // Fetch the updated values
-    const keys = items.map(item => item.key);
-    const docs = await c.find({ _id: { $in: keys } }).toArray();
-    const docMap = new Map(docs.map(d => [d._id, Number(d.n ?? 0)]));
-    return keys.map(key => docMap.get(key) ?? 0);
-  } catch (error) {
-    // Fallback to individual bumps
-    return Promise.all(items.map(item => bump(item.key, item.by, item.ttlMs, now)));
-  }
-}
-
-/**
  * Sets `v` to `value` unless a live document already holds the key. Returns the
  * holder afterwards and when its hold ends.
  */
@@ -223,8 +188,7 @@ export async function checkAdmission(scopes: string[], leaseId: string, limits: 
   }
   
   const rateKeys = rateWindowKeys(scopes, now);
-  const rateItems = rateKeys.map((key, index) => ({ key, by: 1, ttlMs: 120_000 }));
-  const counts = await bumpBatch(rateItems, now);
+  const counts = await Promise.all(rateKeys.map(key => bump(key, 1, 120_000, now)));
   if (counts.some((count, index) => count > rate[index])) {
     await unbump(rateKeys.map(key => ({ key, by: 1 })));
     await dropLeases(held, leaseId);
