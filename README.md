@@ -78,6 +78,7 @@ The gateway exposes:
 - `POST /v1/extract` — keyless Jina Reader, public URL to Markdown (`extract` scope)
 - `POST /v1/translations` — MyMemory translation (`translation` scope)
 - `POST /v1/search` — web search with Exa, Tavily or Firecrawl, chosen by `model` (`search` scope)
+- `POST /v1/research` — deep research: planned sub-questions, parallel search, page reads, quote-checked notes and a cited report, with optional SSE progress (`search` and `chat` scopes; Jev may veto an early stop when configured)
 - `POST /v1/moderations` — Sightengine rule-based text moderation (`moderation` scope; gated until its live probe passes, see [docs/SIGHTENGINE.md](docs/SIGHTENGINE.md))
 
 Request and response contracts for every route are in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).

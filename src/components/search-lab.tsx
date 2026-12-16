@@ -257,6 +257,7 @@ function AgentResearch({ chatModels, searchModels, loading, onDone }: { chatMode
       setState((current) => ({ ...current, coverage: data.coverage }));
       log({ kind: "verify", text: `Round ${data.round} check: ${data.coverage.map((item: Coverage) => `${item.id} ${item.status}`).join(", ")}${data.sufficient ? " · sufficient" : data.nextQueries.length ? ` · next: ${data.nextQueries.join(" · ")}` : ""}` }, at);
     }
+    if (event === "decision") log({ kind: "verify", text: `Stop decision (${data.source === "jev" ? "Jev" : "deterministic"}), round ${data.round}: ${data.sufficient ? "evidence sufficient" : "keep searching"}${data.probability != null ? ` · probability ${data.probability.toFixed(2)}` : ""} · ${data.reason}`, tone: data.sufficient ? "ok" : undefined }, at);
     if (event === "draft") { setState((current) => ({ ...current, draftChars: data.chars })); log({ kind: "draft", text: data.revision ? `Revised report · ${data.chars.toLocaleString()} characters` : `Draft report · ${data.chars.toLocaleString()} characters` }, at); }
     if (event === "review") { setState((current) => ({ ...current, review: data.review })); log({ kind: "review", text: `Review: ${data.review.verdict}${data.review.score ? ` · score ${data.review.score}/10` : ""} · ${data.review.issues.length + data.review.mechanical.length} issue${data.review.issues.length + data.review.mechanical.length === 1 ? "" : "s"}`, tone: data.review.verdict === "pass" ? "ok" : "warn" }, at); }
     if (event === "final") {

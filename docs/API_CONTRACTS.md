@@ -290,6 +290,30 @@ Reader answers `403` with `name: "AbuseAlleviationError"` when it is blocking an
 
 Discovery is `GET /v1/models?type=search`. The Exa model became `ready` after the 10 December 2026 live probes with six Exa slots; each search model is hidden from discovery, and the route returns `404 model_not_found` to an authenticated caller, whenever no slot of its provider can serve it (none saved, or all paused, invalid or benched for spent credit). Keyless calls on 9 December 2026 confirmed that Exa answers a missing key with `402 X402_PAYMENT_REQUIRED` and a made-up key with `401 INVALID_API_KEY`.
 
+## Deep research
+
+`POST /v1/research` runs a multi-round research agent and returns a cited report. It needs a key with both the `search` and `chat` scopes (missing `chat` returns `403 insufficient_scope`). The body is `{ "query": "…", "depth"?: "quick" | "standard" | "deep", "max_sources"?: 1–60, "stream"?: boolean }`. `query` is required, trimmed and at most 2,000 characters. Unknown fields return `400 unsupported_parameter`. The caller cannot choose models: planning, reading, verifying, writing and reviewing use the gateway's free chat routes (the same role chains as the Playground), and searches spread over the ready Exa, Tavily and Firecrawl models.
+
+| Depth | Rounds | Queries per round | Results per query | Pages per round | Model calls |
+| --- | --- | --- | --- | --- | --- |
+| `quick` | 1 | 2 | 5 | 3 | 20 |
+| `standard` (default) | 2 | 4 | 8 | 6 | 40 |
+| `deep` | 4 | 4 | 8 | 6 | 80 |
+
+`max_sources` (default 30) caps the pages sent to Reader across the whole run. Every model call, search and page read is admitted and recorded under the caller's own key, so the key's quota and model allow-list apply. The run has a 285-second deadline inside the route's 300-second limit. One gap round after review can run when time allows, so rounds may exceed the depth's round count by one.
+
+Non-streamed success is `200` with `cache-control: no-store` and `x-request-id`: `{ id, object: "research", query, depth, report, stop_reason, sources: [{ id, url, title, published_date, status, read_source, read_error }], coverage: [{ id, status, note }], decisions: [{ source, sufficient, probability, reason, round }], review, degraded: [{ code, detail }], usage: { llm_calls, prompt_tokens, completion_tokens, searches, search_failures, search_credits, search_cost_usd, pages_read, read_failures, rounds, duration_ms, cited_sources, cited_with_notes } }`. Report claims cite source numbers in square brackets, and the app lists sources separately. Citations are checked mechanically: a cited number must be a source that has notes, and every paragraph that is not a heading must carry one. Notes keep only facts whose quote is on the fetched page.
+
+`stream: true` returns `text/event-stream`. Events are `status`, `heartbeat`, `phase`, `plan`, `search`, `sources`, `read`, `notes`, `verify`, `decision`, `draft`, `review`, then `result` (the same object as the JSON body) or `failure` (`{ id, code, message }`). Closing the connection cancels the run.
+
+Errors use the usual envelope. `401 invalid_api_key`; `403 insufficient_scope`; `429 rate_limit_exceeded` when another run for the same key is in progress (one run per key at a time); `503 model_unavailable` when no search provider is ready; `503 dependency_unavailable` when the coordination store is down; `503 research_failed` when no model answers the planner or no report is produced; `500 research_failed` on an unexpected failure.
+
+Stop decisions: after the verifier judges the evidence sufficient, the run may consult a decision model. With `JEV_TYPESAFE_API_KEY` configured and a key that has both `decisions` and Jev permission, the decision is one Jev predicate question (threshold 0.80) sent through `/v1/decisions` under the caller's key. Otherwise a deterministic check restates the coverage. The decision model can only veto an early stop; it cannot end a run that the verifier has not judged sufficient. A missing or malformed decision leaves the verifier's verdict in place and records `ORCHESTRATOR_UNAVAILABLE` in `degraded`. Jev calls spend the Jev daily allowance, which the caller's key pays for under the existing Jev rules.
+
+`degraded` codes can include `PLAN_UNAVAILABLE`, `SEARCH_FAILED`, `READS_FAILED`, `NO_EVIDENCE`, `VERIFY_UNAVAILABLE`, `TIME_BUDGET`, `CALL_BUDGET`, `WRITER_FALLBACK`, `REVIEW_UNAVAILABLE`, `REVIEW_SKIPPED`, `REVISION_DISCARDED` and `ORCHESTRATOR_UNAVAILABLE`. The report must be read with them: a `WRITER_FALLBACK` report lists notes rather than prose.
+
+Not implemented: client-chosen search or chat models, clarifying questions before a run, follow-up questions during a run, and a bibliography beyond the sources list. Behaviour and the public sources behind the design are in [RESEARCH_BEHAVIOURS.md](RESEARCH_BEHAVIOURS.md).
+
 ## Retired routes
 
 `POST /v1/video/generations` was removed: Kling's API is sold as prepaid packages with no free API tier. `POST /v1/translations` and `POST /v1/search` were removed when they ran on LibreTranslate (whose hosted API needs a key from a paid portal) and Serper (whose 2,500 queries are a one-time trial), and were rebuilt on MyMemory and Exa, whose free tiers recur.

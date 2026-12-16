@@ -125,6 +125,15 @@ Settings → Hidden from the dashboard shows the current list, where each half c
 - Production check (12 December, commit adf8fd7): the humanizer model list (fr-humanizer and 13 models), 17 decision models including fr-decider, and every documented 400 refusal behave as specified. No model answer could be checked: Upstash again refused commands with `ERR max requests limit exceeded` (500,006 of 500,000) on the database created on 11 December, so every chat, humanizer and decision call failed before reaching a provider.
 - Fixed in passing: the decision Playground fetched its model list from a path that did not exist, so it only ever offered Jev; the Endpoint page's decision examples used `options`/`label`, which the route rejects, instead of `choices`/`description`.
 
+### Deep research API (16 December 2026)
+
+- `POST /v1/research` added: the Playground's research agent (`src/lib/research/agent.ts`) now runs for API keys with `search` and `chat` scopes, with JSON or SSE output, `depth` presets, a `max_sources` read cap, a model-call budget per depth, one run per key at a time, and a usage block. Contract: [API_CONTRACTS.md](API_CONTRACTS.md#deep-research).
+- Jev as a decision gate: after the verifier judges the evidence sufficient, a Jev predicate question (threshold 0.80) may veto an early stop. It is off unless `JEV_TYPESAFE_API_KEY` is set and the key has `decisions` and Jev permission; otherwise a deterministic check runs. A Jev failure leaves the verifier's verdict and records `ORCHESTRATOR_UNAVAILABLE`.
+- Fixed while testing: the model-call budget was checked before readers' parallel calls were counted, so it could overshoot. The count is now taken before each call.
+- Decisions route now honours an in-process bound client key, so the research agent can use Jev under the caller's key without a raw token.
+- Verification on this commit: `pnpm typecheck` passes; `pnpm test` passes 110 files and 845 tests, including the 10-question mocked eval (`src/lib/research/eval.test.ts`), budget, citation and Jev-fallback checks. Mocks in that eval are named as mocks.
+- Not verified: live provider research runs, live Jev decisions (they spend the Jev daily allowance and need an owner decision), and the deployed `/v1/research` endpoint. The agentic code scan passes, but it cannot see the research agent's `deps.chat(` calls as model calls; the loops and timeouts were reviewed by hand. See `.goal-loop/QUESTIONS.md` for the open decisions.
+
 ## Immediate release blockers
 
 1. Add complete field validation and per-profile parameter translation, including Ajv-backed strict JSON Schema validation before output release.
