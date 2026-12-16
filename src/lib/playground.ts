@@ -1,3 +1,4 @@
+import { RESEARCH_DEPTHS, type ResearchDepthName } from "@/lib/research/presets";
 export type PlaygroundProtocol = "decisions" | "systemone";
 export type PlaygroundQuestionType = "predicate" | "choice" | "score";
 export type EmbeddingEncoding = "float" | "base64";
@@ -140,20 +141,16 @@ export function buildSearchPlaygroundBody(model: string, query: string, numResul
   return { model, query: query.trim(), num_results: numResults, contents, ...(domains.length ? { include_domains: domains } : {}), ...(readResults > 0 ? { read_results: Math.min(readResults, numResults), read_max_chars: readMaxChars } : {}) };
 }
 
-export type ResearchDepth = "quick" | "standard" | "deep";
-/** Depth presets sized so a run finishes inside the research route's 285 s budget on free models. */
-export const RESEARCH_DEPTHS: Record<ResearchDepth, { label: string; detail: string; max_rounds: number; queries_per_round: number; results_per_query: number; pages_per_round: number; page_chars: number }> = {
-  quick: { label: "Quick", detail: "1 round · 2 queries · 3 pages", max_rounds: 1, queries_per_round: 2, results_per_query: 5, pages_per_round: 3, page_chars: 6_000 },
-  standard: { label: "Standard", detail: "2 rounds · 3 queries · 4 pages", max_rounds: 2, queries_per_round: 3, results_per_query: 5, pages_per_round: 4, page_chars: 8_000 },
-  deep: { label: "Deep", detail: "3 rounds · 3 queries · 5 pages", max_rounds: 3, queries_per_round: 3, results_per_query: 6, pages_per_round: 5, page_chars: 8_000 },
-};
+/** Depth presets come from the shared research module, so the Playground and POST /v1/research use the same budgets. */
+export type ResearchDepth = ResearchDepthName;
+export { RESEARCH_DEPTHS };
 
+/** The Playground sends only the depth name; the server takes every budget from the shared presets. */
 export function buildResearchPlaygroundBody(question: string, searchModels: string[], depth: ResearchDepth, models: Record<string, string>) {
   if (!question.trim()) throw new Error("Enter a research question.");
   if (question.trim().length > 2_000) throw new Error("The question must be at most 2,000 characters.");
   if (!searchModels.length) throw new Error("Choose at least one search model.");
-  const { label: _label, detail: _detail, ...preset } = RESEARCH_DEPTHS[depth];
-  return { question: question.trim(), search_models: searchModels.slice(0, 3), models, ...preset };
+  return { question: question.trim(), search_models: searchModels.slice(0, 3), models, depth };
 }
 
 /** Splits a buffered server-sent event stream into complete events, returning the unfinished tail. */

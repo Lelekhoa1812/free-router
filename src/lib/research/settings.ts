@@ -1,6 +1,7 @@
 import { ALIASES, MODEL_BY_ID } from "@/lib/models/catalog";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
 import { RESEARCH_LIMITS, type ResearchRole, type ResearchSettings } from "@/lib/research/agent";
+import { RESEARCH_DEPTHS, isResearchDepthName } from "@/lib/research/presets";
 
 export const RESEARCH_ROLES: ResearchRole[] = ["planner", "reader", "verifier", "writer", "reviewer"];
 /**
@@ -40,12 +41,6 @@ function isChatModel(id: unknown): id is string {
   return Boolean(model && model.status === "ready" && model.text === "passed");
 }
 
-function integer(value: unknown, fallback: number, min: number, max: number, param: string): { value?: number; error?: ResearchInvalid } {
-  if (value === undefined) return { value: fallback };
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) return { error: { status: 400, message: `${param} must be an integer from ${min} to ${max}.`, param } };
-  return { value };
-}
-
 /** Validates a Playground research request. Times are filled in by the caller. */
 export function validateResearchBody(body: unknown): { settings?: Omit<ResearchSettings, "deadlineAt" | "today" | "models"> & { models: Record<ResearchRole, string> }; error?: ResearchInvalid } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: { status: 400, message: "Request body must be a JSON object.", param: "body" } };
@@ -71,23 +66,22 @@ export function validateResearchBody(body: unknown): { settings?: Omit<ResearchS
     if (!model || model.status !== "ready") return { error: { status: 400, message: `${String(id)} is not an enabled search model.`, param: "search_models" } };
   }
 
-  const rounds = integer(input.max_rounds, 2, 1, RESEARCH_LIMITS.maxRounds, "max_rounds");
-  const queries = integer(input.queries_per_round, 3, 1, RESEARCH_LIMITS.queriesPerRound, "queries_per_round");
-  const results = integer(input.results_per_query, 5, 3, RESEARCH_LIMITS.resultsPerQuery, "results_per_query");
-  const pages = integer(input.pages_per_round, 4, 0, RESEARCH_LIMITS.pagesPerRound, "pages_per_round");
-  const chars = integer(input.page_chars, 8_000, RESEARCH_LIMITS.minPageChars, RESEARCH_LIMITS.maxPageChars, "page_chars");
-  for (const check of [rounds, queries, results, pages, chars]) if (check.error) return { error: check.error };
+  // Budgets come only from the shared depth presets, so the Playground and POST /v1/research cannot drift apart.
+  const depth = input.depth === undefined ? "standard" : input.depth;
+  if (!isResearchDepthName(depth)) return { error: { status: 400, message: "depth must be quick, standard or deep.", param: "depth" } };
+  const preset = RESEARCH_DEPTHS[depth];
 
   return {
     settings: {
       question,
       models,
       searchModels: searchModels as string[],
-      maxRounds: rounds.value!,
-      queriesPerRound: queries.value!,
-      resultsPerQuery: results.value!,
-      pagesPerRound: pages.value!,
-      pageChars: chars.value!,
+      maxRounds: preset.maxRounds,
+      queriesPerRound: preset.queriesPerRound,
+      resultsPerQuery: preset.resultsPerQuery,
+      pagesPerRound: preset.pagesPerRound,
+      pageChars: preset.pageChars,
+      maxLlmCalls: preset.maxLlmCalls,
     },
   };
 }

@@ -1,17 +1,14 @@
 import { RESEARCH_LIMITS, type Degraded, type ResearchDeps, type ResearchEvent, type ResearchMetrics, type ResearchSettings, type Source } from "@/lib/research/agent";
 import { RESEARCH_DEFAULT_MODELS, resolveRoleModels } from "@/lib/research/settings";
 import { SEARCH_MODEL_BY_ID } from "@/lib/models/search-catalog";
+import { RESEARCH_DEPTHS, type ResearchDepthName } from "@/lib/research/presets";
 
 /**
  * Pure request and response handling for POST /v1/research. The route wires the gateway; this file only decides
  * what a request may ask for and what the caller receives, so it can be tested without providers.
  */
-export const RESEARCH_DEPTHS = {
-  quick: { maxRounds: 1, queriesPerRound: 2, resultsPerQuery: 5, pagesPerRound: 3, maxLlmCalls: 20 },
-  standard: { maxRounds: 2, queriesPerRound: 4, resultsPerQuery: 8, pagesPerRound: 6, maxLlmCalls: 40 },
-  deep: { maxRounds: RESEARCH_LIMITS.maxRounds, queriesPerRound: RESEARCH_LIMITS.queriesPerRound, resultsPerQuery: RESEARCH_LIMITS.resultsPerQuery, pagesPerRound: RESEARCH_LIMITS.pagesPerRound, maxLlmCalls: 80 },
-} as const;
-export type ResearchDepth = keyof typeof RESEARCH_DEPTHS;
+export { RESEARCH_DEPTHS };
+export type ResearchDepth = ResearchDepthName;
 /** Search models a research run may spread queries over. The caller does not choose them. */
 export const RESEARCH_API_SEARCH_MODELS = ["exa/search", "tavily/search", "firecrawl/search"] as const;
 export const RESEARCH_API_MAX_SOURCES = 60;
@@ -57,7 +54,7 @@ export function buildResearchSettings(request: ApiResearchRequest, input: { dead
     queriesPerRound: depth.queriesPerRound,
     resultsPerQuery: depth.resultsPerQuery,
     pagesPerRound: depth.pagesPerRound,
-    pageChars: RESEARCH_LIMITS.maxPageChars,
+    pageChars: depth.pageChars,
     deadlineAt: input.deadlineAt,
     today: input.today,
     maxLlmCalls: depth.maxLlmCalls,

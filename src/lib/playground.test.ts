@@ -144,7 +144,7 @@ describe("translation and search playground bodies", () => {
   });
 
   it("builds a research body from a depth preset and refuses an empty question or no search model", () => {
-    expect(buildResearchPlaygroundBody(" Why? ", ["exa/search", "tavily/search", "firecrawl/search", "x"], "quick", { planner: "auto" })).toEqual({ question: "Why?", search_models: ["exa/search", "tavily/search", "firecrawl/search"], models: { planner: "auto" }, max_rounds: 1, queries_per_round: 2, results_per_query: 5, pages_per_round: 3, page_chars: 6_000 });
+    expect(buildResearchPlaygroundBody(" Why? ", ["exa/search", "tavily/search", "firecrawl/search", "x"], "quick", { planner: "auto" })).toEqual({ question: "Why?", search_models: ["exa/search", "tavily/search", "firecrawl/search"], models: { planner: "auto" }, depth: "quick" });
     expect(() => buildResearchPlaygroundBody(" ", ["exa/search"], "quick", {})).toThrow(/question/);
     expect(() => buildResearchPlaygroundBody("q", [], "quick", {})).toThrow(/search model/);
   });

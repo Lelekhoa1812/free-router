@@ -5,7 +5,15 @@ import { MODEL_BY_ID } from "@/lib/models/catalog";
 describe("research settings", () => {
   it("fills defaults and accepts aliases, enabled models and auto per role", () => {
     const { settings } = validateResearchBody({ question: " Why? ", search_models: ["exa/search", "exa/search"], models: { writer: "fr-quality", reader: "auto" } });
-    expect(settings).toEqual({ question: "Why?", models: { planner: "auto", reader: "auto", verifier: "auto", writer: "fr-quality", reviewer: "auto" }, searchModels: ["exa/search"], maxRounds: 2, queriesPerRound: 3, resultsPerQuery: 5, pagesPerRound: 4, pageChars: 8_000 });
+    expect(settings).toEqual({ question: "Why?", models: { planner: "auto", reader: "auto", verifier: "auto", writer: "fr-quality", reviewer: "auto" }, searchModels: ["exa/search"], maxRounds: 2, queriesPerRound: 4, resultsPerQuery: 8, pagesPerRound: 6, pageChars: 8_000, maxLlmCalls: 40 });
+  });
+
+  it("takes every budget from the shared depth presets and refuses an unknown depth", () => {
+    const quick = validateResearchBody({ question: "q", search_models: ["exa/search"], depth: "quick" }).settings!;
+    expect(quick).toMatchObject({ maxRounds: 1, queriesPerRound: 2, pagesPerRound: 3, maxLlmCalls: 20 });
+    expect(validateResearchBody({ question: "q", search_models: ["exa/search"], depth: "forever" }).error?.param).toBe("depth");
+    // Numeric overrides from older clients are ignored, never trusted.
+    expect(validateResearchBody({ question: "q", search_models: ["exa/search"], max_rounds: 9, pages_per_round: 99 }).settings?.maxRounds).toBe(2);
   });
 
   it("refuses bad questions, roles, models, search models and limits", () => {
@@ -15,8 +23,6 @@ describe("research settings", () => {
     expect(validateResearchBody({ question: "q", search_models: ["nope/search"] }).error?.param).toBe("search_models");
     expect(validateResearchBody({ question: "q", search_models: ["exa/search"], models: { boss: "auto" } }).error?.param).toBe("models");
     expect(validateResearchBody({ question: "q", search_models: ["exa/search"], models: { writer: "made/up" } }).error?.param).toBe("models.writer");
-    expect(validateResearchBody({ question: "q", search_models: ["exa/search"], max_rounds: 5 }).error?.param).toBe("max_rounds");
-    expect(validateResearchBody({ question: "q", search_models: ["exa/search"], page_chars: 500 }).error?.param).toBe("page_chars");
   });
 
   it("resolves auto into a chain of enabled models ending in fr-fast, and keeps explicit choices", () => {

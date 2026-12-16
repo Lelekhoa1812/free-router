@@ -3,6 +3,7 @@ import { getAdminSession } from "@/lib/auth/admin";
 import { jsonError, readJson, sameOrigin } from "@/lib/http";
 import { runResearch, type ResearchEvent } from "@/lib/research/agent";
 import { gatewayResearchDeps } from "@/lib/research/gateway-deps";
+import { capReads } from "@/lib/research/api";
 import { acquireLock, flagLockHolderToStop, releaseLock, stopRequested } from "@/lib/coordination";
 import { RESEARCH_TOTAL_MS, resolveRoleModels, validateResearchBody } from "@/lib/research/settings";
 
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
       }, 10_000);
       void (async () => {
         try {
-          await runResearch(settings, gatewayResearchDeps({ origin, requestId, deadlineAt }), (event: ResearchEvent) => send(event.type, { ...event, elapsedMs: Date.now() - startedAt }), aborter.signal);
+          await runResearch(settings, capReads(gatewayResearchDeps({ origin, requestId, deadlineAt }), settings.maxRounds * settings.pagesPerRound), (event: ResearchEvent) => send(event.type, { ...event, elapsedMs: Date.now() - startedAt }), aborter.signal);
         } catch (error) {
           send("failure", { requestId, message: error instanceof Error ? error.message : "The research run failed." });
         } finally {
