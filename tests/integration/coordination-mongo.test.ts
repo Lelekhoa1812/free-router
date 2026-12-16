@@ -17,6 +17,7 @@ const now = fixedNow.getTime();
 let lib: typeof import("@/lib/coordination");
 let ledger: typeof import("@/lib/quota/ledger");
 let db: import("mongodb").Db;
+let ensureIndexes: () => Promise<void>;
 
 describe.skipIf(!URI)("coordination against MongoDB", () => {
   beforeAll(async () => {
@@ -26,7 +27,11 @@ describe.skipIf(!URI)("coordination against MongoDB", () => {
     process.env.QUOTA_CONFIG_JSON = JSON.stringify({ providers: { google: { models: { "google/gemini-3.6-flash": { rpm: 5, rpd: 100, tpm: 1_000, tpd: 100_000 } } } } });
     lib = await import("@/lib/coordination");
     ledger = await import("@/lib/quota/ledger");
-    db = await (await import("@/lib/db")).getDb();
+    const dbModule = await import("@/lib/db");
+    db = await dbModule.getDb();
+    ensureIndexes = dbModule.ensureIndexes;
+    // Ensure indexes are created before running tests
+    await ensureIndexes();
   }, 30_000);
 
   afterAll(async () => {
