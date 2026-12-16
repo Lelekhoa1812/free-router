@@ -92,3 +92,4 @@ demo/interview/out/
 .vercel
 .env.production.local
 .env.local
+.env*
