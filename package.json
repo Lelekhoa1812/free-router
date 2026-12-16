@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "VITE_CONFIG_NATIVE_IGNORE_WARNING=true vitest run",
     "test:coordination": "vitest run --config vitest.integration.config.ts",
     "smoke:models": "node scripts/live-model-smoke.mjs",
     "smoke:deployment": "node scripts/deployed-smoke.mjs",
