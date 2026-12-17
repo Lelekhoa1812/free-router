@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getAdminSession } from "@/lib/auth/admin";
 import { getProviderCredentials } from "@/lib/providers/credentials";
-import { ALIASES, MODEL_BY_ID } from "@/lib/models/catalog";
+import { ALIASES, MODEL_BY_ID, modelOutputLimit, outputBudgetCeiling } from "@/lib/models/catalog";
 import { upstreamChat, translateChatRequest } from "@/lib/providers/openai";
 import { checkAdmission, releaseAdmission } from "@/lib/coordination";
 import { getDb } from "@/lib/db";
@@ -29,16 +29,7 @@ export async function POST(request: Request) {
   let body: any;
   try {
     body = translateChatRequest(await readJson(request));
-    // Determine the model's maxOutput cap from the catalog
-    const modelId = body.model;
-    const candidateIds = ALIASES[modelId] || [modelId];
-    let modelMaxOutput = 8192; // default safety cap
-    for (const id of candidateIds) {
-      const profile = MODEL_BY_ID.get(id);
-      if (profile && profile.status === "ready" && profile.text === "passed" && profile.maxOutput !== null && profile.maxOutput > modelMaxOutput) {
-        modelMaxOutput = profile.maxOutput;
-      }
-    }
+    const modelMaxOutput = outputBudgetCeiling(body.model);
     const outputLimit = body.max_completion_tokens ?? body.max_tokens;
     if (outputLimit !== undefined && (!Number.isInteger(outputLimit) || outputLimit < 1 || outputLimit > modelMaxOutput)) return jsonError(`Output budget must be an integer between 1 and ${modelMaxOutput.toLocaleString()} tokens.`, "invalid_output_budget", 400);
   } catch (error) {
@@ -91,7 +82,7 @@ export async function POST(request: Request) {
               if (!quota.allowed) { failure = `Quota is exhausted; retry after ${Math.ceil((quota.retryAfterMs ?? 60000) / 1000)}s.`; continue; }
               quotaReservation = quota.reservation;
               attempts += 1;
-              send("status", { message: `Connecting to ${model.label || model.id}`, requestId, resolvedModel: model.id, provider: model.provider, attempt: attempts });
+              send("status", { message: `Connecting to ${model.label || model.id}`, requestId, resolvedModel: model.id, provider: model.provider, attempt: attempts, outputBudget: Math.min(body.max_completion_tokens ?? body.max_tokens ?? modelOutputLimit(model), modelOutputLimit(model)) });
               const upstream = await upstreamChat(model, credential, { ...body, model: model.upstream, stream: true }, aborter.signal);
               if (!upstream.ok || !upstream.body) {
                 attemptOutcome = "pre_dispatch";

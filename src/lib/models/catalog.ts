@@ -40,7 +40,7 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["openrouter","recursive/flint-v1.0:free","Flint V1.0",262144,235929,"failed","failed","failed","unsupported","unknown","experimental","OpenRouter 404 on 9 Dec 2026: no provider serves this model anymore."],
   ["openrouter","xingchen-agi/xing4.0-29b-a4b:free","Xing 4.0 29B A4B",262144,235929,"failed","failed","failed","unsupported","unknown","experimental","OpenRouter 404 on 9 Dec 2026: no provider serves this model anymore."],
   ["openrouter","nvidia/nemotron-3.5-super-vl:free","Nemotron 3.5 Super VL",1000000,131072,"passed","passed","passed","passed","fast","ready"],
-  ["openrouter","dots-studio/dots-3-note-preview:free","Dots 3 Note Preview",512000,460800,"passed","passed","passed","unsupported","standard","ready","Live probe 9 Dec 2026: vision unsupported (404) via OpenRouter."],
+  ["openrouter","dots-studio/dots-3-note-preview:free","Dots 3 Note Preview",512000,null,"passed","passed","passed","unsupported","standard","unavailable","Disabled 17 Dec 2026: OpenRouter reports no provider serving the free endpoint since 24 Nov 2026; its 460,800 figure was unverified."],
   ["openrouter","nvidia/nemotron-3.5-lightning:free","Nemotron 3.5 Lightning",1000000,65536,"passed","failed","unsupported","unsupported","standard","experimental","Returned unknown/duplicate function calls; strict schema route unavailable."],
   ["openrouter","cohere/north-mini-code:free","North Mini Code",256000,64000,"passed","passed","unsupported","unsupported","standard","ready","JSON Schema route unavailable."],
   ["openrouter","nvidia/nemotron-3-ultra-550b-a55b:free","Nemotron 3 Ultra 550B",1000000,65536,"passed","passed","unsupported","unsupported","fast","ready","JSON Schema route unavailable."],
@@ -58,8 +58,8 @@ const rows: Array<[Provider,string,string,number|null,number|null,CapabilityStat
   ["tokenharbor","deepseek-v4.1-flash:free","DeepSeek V4.1 Flash (Free)",null,null,"passed","passed","passed","unknown","fast","ready","ID corrected 9 Dec 2026: deepseek-v4-flash:free is not a TokenHarbor model. :free models never charge the wallet (no card, 60 RPM and 1,800 per hour, rolling 7-day allowance) once enabled under Data & privacy. Live probe 10 December 2026 on slots 1-4 (scripts/tokenharbor-gateway-smoke.mjs, upstream mode): model discovery, streamed Chat, developer message, forced tool call with continuation and strict JSON Schema all passed on every slot. Vision not probed."],
   // Groq Free plan reviewed 9 December 2026: only the gpt-oss models remain; the Llama models were shut down on 16 August 2026.
   ["groq","llama-3.3-70b-versatile","Llama 3.3 70B Versatile",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
-  ["groq","openai/gpt-oss-120b","GPT-OSS 120B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Live probe 10 December 2026 with six slots: text passed on every slot; forced tool call and strict JSON Schema passed on slot 1 (scripts/groq-probe.mjs, FREEROUTER_LIVE_GROQ suite 14/14 through the gateway streaming path)."],
-  ["groq","openai/gpt-oss-20b","GPT-OSS 20B",131072,32768,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Live probe 10 December 2026 with six slots: text passed on every slot; forced tool call and strict JSON Schema passed on slot 1 (scripts/groq-probe.mjs, FREEROUTER_LIVE_GROQ suite 14/14 through the gateway streaming path)."],
+  ["groq","openai/gpt-oss-120b","GPT-OSS 120B",131072,65536,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Live probe 10 December 2026 with six slots: text passed on every slot; forced tool call and strict JSON Schema passed on slot 1 (scripts/groq-probe.mjs, FREEROUTER_LIVE_GROQ suite 14/14 through the gateway streaming path)."],
+  ["groq","openai/gpt-oss-20b","GPT-OSS 20B",131072,65536,"passed","passed","passed","unsupported","fast","ready","Groq Free plan, re-checked 9 December 2026: 30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD. Live probe 10 December 2026 with six slots: text passed on every slot; forced tool call and strict JSON Schema passed on slot 1 (scripts/groq-probe.mjs, FREEROUTER_LIVE_GROQ suite 14/14 through the gateway streaming path)."],
   ["groq","llama-3.1-8b-instant","Llama 3.1 8B Instant",131072,32768,"passed","passed","passed","unsupported","fast","unavailable","Shut down for Groq Free and Developer users on 16 August 2026 (Groq deprecations, checked 9 Dec 2026); enterprise only."],
   ["groq","whisper-large-v3","Whisper Large v3",null,null,"unsupported","unsupported","unsupported","unsupported","fast","experimental","Groq Free plan, re-checked 9 December 2026: 20 RPM, 2,000 RPD, 7,200 audio seconds per hour, 28,800 per day. Not wired to /v1/audio/transcriptions (Fish Audio and ElevenLabs serve it) and never probed."],
   // Novita AI. Excluded 9 December 2026: no $0 model remains and the only free credit is a one-time voucher.
@@ -170,4 +170,30 @@ export function publicModels() {
   const exact = MODEL_CATALOG.filter((m) => m.status === "ready" && m.text === "passed").map((m) => ({ id: m.id, object: "model", created: now, owned_by: m.provider }));
   const aliases = Object.keys(ALIASES).concat("fr-auto").map((id) => ({ id, object: "model", created: now, owned_by: "freerouter" }));
   return [...aliases, ...exact];
+}
+
+/** Output limit used when a model's published maximum is unknown. Matches the historical safety cap. */
+export const DEFAULT_OUTPUT_LIMIT = 8_192;
+
+/** The largest output budget this model may be sent. Unknown limits fall back to DEFAULT_OUTPUT_LIMIT. */
+export function modelOutputLimit(profile: { maxOutput: number | null }): number {
+  return profile.maxOutput && profile.maxOutput > 0 ? profile.maxOutput : DEFAULT_OUTPUT_LIMIT;
+}
+
+/**
+ * The largest budget a caller may request for this id (a model or alias). It is the highest limit among
+ * eligible ready text models behind the id, never below DEFAULT_OUTPUT_LIMIT. Each upstream still receives
+ * at most its own limit (see modelOutputLimit).
+ */
+export function outputBudgetCeiling(id: string): number {
+  return budgetCeilingFor((ALIASES[id] || [id]).map((candidate) => MODEL_BY_ID.get(candidate)).filter((profile): profile is ModelProfile => Boolean(profile)));
+}
+
+/** The same ceiling for an explicit set of profiles, such as the models behind a service alias. */
+export function budgetCeilingFor(profiles: ModelProfile[]): number {
+  let ceiling = DEFAULT_OUTPUT_LIMIT;
+  for (const profile of profiles) {
+    if (profile.status === "ready" && profile.text === "passed" && profile.maxOutput && profile.maxOutput > ceiling) ceiling = profile.maxOutput;
+  }
+  return ceiling;
 }

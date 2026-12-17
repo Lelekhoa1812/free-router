@@ -21,8 +21,9 @@ describe("quota estimates", () => {
     expect(estimatePromptTokens([{ role: "user", content: "hello" }], [{ type: "function", function: { name: "x" } }])).toBeGreaterThan(text);
   });
 
-  it("caps the output reservation even when the caller asks for more", () => {
-    expect(estimateOutputReserve({ max_completion_tokens: 100_000 }, profile)).toBe(8_192);
+  it("reserves the requested budget, clamped to the model's own limit", () => {
+    expect(estimateOutputReserve({ max_completion_tokens: 100_000 }, profile)).toBe(65_536);
+    expect(estimateOutputReserve({ max_completion_tokens: 20_000 }, profile)).toBe(20_000);
     expect(estimateOutputReserve({ max_tokens: 128 }, profile)).toBe(128);
     expect(estimateOutputReserve({}, profile)).toBe(4_096);
     const small = { ...profile, maxOutput: 1_000 };

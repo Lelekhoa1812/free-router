@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Activity, ArrowDownToLine, ArrowDownUp, AudioLines, Braces, Check, Clock3, Code2, Copy, Database, Download, Eye, FileText, Gauge, Globe, HardDrive, Image as ImageIcon, Languages, Layers3, Mic, Radio, RefreshCw, Search, ShieldCheck, Sparkles, Volume2, Zap } from "lucide-react";
 import { IMAGE_SIZE_PRESETS } from "@/lib/image-requests";
+import { outputBudgetCeiling } from "@/lib/models/catalog";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PlaygroundHeader, ServiceInspector, formatDuration, useRunClock, useServiceModels, type ServiceRun } from "@/components/playground-kit";
 import { SearchLab } from "@/components/search-lab";
@@ -187,6 +188,7 @@ function ChatPlayground({ models, onDone }: PlaygroundProps) {
   const [model, setModel] = useState("fr-code");
   const [prompt, setPrompt] = useState("Write a small TypeScript function that groups an array of records by a key.");
   const [maxTokens, setMaxTokens] = useState(1024);
+  const budgetCeiling = outputBudgetCeiling(model || "fr-code");
   const [answer, setAnswer] = useState("");
   const [outputMode, setOutputMode] = useState<"raw" | "preview">("raw");
   const [busy, setBusy] = useState(false);
@@ -209,7 +211,7 @@ function ChatPlayground({ models, onDone }: PlaygroundProps) {
     const started = Date.now(); setStartedAt(started); setElapsed(0);
     const aborter = new AbortController(); abortRef.current = aborter;
     try {
-      const response = await fetch("/api/admin/playground", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_completion_tokens: maxTokens, stream: true }), signal: aborter.signal });
+      const response = await fetch("/api/admin/playground", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_completion_tokens: Math.min(maxTokens, budgetCeiling), stream: true }), signal: aborter.signal });
       if (!response.ok || !response.body) {
         const data = await response.json().catch(() => null);
         throw new Error(data?.error?.message || `Request failed (${response.status})`);
@@ -250,7 +252,7 @@ function ChatPlayground({ models, onDone }: PlaygroundProps) {
       <div className="play-section-title"><div><span className="ops-kicker">LIVE INFERENCE</span><h3 id="play-composer-title">Compose a request</h3><p>Run a real streamed Chat Completions request through FreeRouter.</p></div><span className="stream-enabled"><i aria-hidden="true" /> Upstream streaming on</span></div>
       <div className="play-controls">
         <label className="play-control">Model or alias<select className="field" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy}>{["fr-auto", "fr-fast", "fr-code", "fr-quality", "fr-vision", ...readyModels.map((entry) => entry.id)].filter((value, index, array) => array.indexOf(value) === index).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-        <label className="play-control token-control">Output budget <span className="token-field"><input className="field" type="number" min={16} max={8192} step={128} value={maxTokens} onChange={(event) => setMaxTokens(Math.min(8192, Math.max(16, Number(event.target.value) || 16)))} disabled={busy} /><small>tokens max</small></span></label>
+        <label className="play-control token-control">Output budget <span className="token-field"><input className="field" type="number" min={16} max={budgetCeiling} step={128} value={maxTokens} onChange={(event) => setMaxTokens(Math.min(budgetCeiling, Math.max(16, Number(event.target.value) || 16)))} disabled={busy} /><small>tokens max, up to {budgetCeiling.toLocaleString()}</small></span></label>
       </div>
       <label className="play-control prompt-control">Prompt <textarea className="field prompt-area" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask a question or describe a coding task…" disabled={busy} /></label>
       <div className="play-submit-row"><p><ShieldCheck size={14} /> Real provider quota is used. Prompt content is not added to ordinary request logs.<small>{prompt.length.toLocaleString()} characters · {readyModels.length} text models enabled</small></p>{busy ? <button className="button play-submit stop-request" onClick={() => { setPhase("Cancelling request…"); abortRef.current?.abort(); }}><span className="stop-square" /> Stop request</button> : <button className="button primary play-submit" onClick={() => void run()} disabled={!prompt.trim()}><Radio size={15} /> Send streamed request</button>}</div>

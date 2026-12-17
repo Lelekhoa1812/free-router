@@ -1,9 +1,8 @@
-import type { ModelProfile } from "@/lib/models/catalog";
+import { modelOutputLimit, type ModelProfile } from "@/lib/models/catalog";
 
 const MAX_TOKENS = 2_000_000;
 const CHARS_PER_TOKEN = 3.2;
 const DEFAULT_OUTPUT_RESERVE = 4_096;
-const MAX_OUTPUT_RESERVE = 8_192;
 
 export interface NormalizedUsage {
   input: number;
@@ -65,10 +64,10 @@ export function estimatePromptTokens(messages: unknown[], tools?: unknown): numb
   return clamp(Math.max(1, total));
 }
 
-/** Reserve at most 8K output tokens even when the caller asks for more. */
+/** Reserve the budget that will actually be sent: the request, clamped to the routed model's own limit. */
 export function estimateOutputReserve(input: Record<string, unknown>, profile: ModelProfile): number {
   const requested = finiteInt(input.max_completion_tokens ?? input.max_tokens);
-  const modelCap = profile.maxOutput && profile.maxOutput > 0 ? Math.min(profile.maxOutput, MAX_OUTPUT_RESERVE) : DEFAULT_OUTPUT_RESERVE;
+  const modelCap = modelOutputLimit(profile);
   if (requested !== undefined && requested > 0) return clamp(Math.min(requested, modelCap));
   return clamp(Math.min(DEFAULT_OUTPUT_RESERVE, modelCap));
 }

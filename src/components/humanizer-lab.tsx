@@ -5,7 +5,8 @@ import { Feather, ShieldCheck } from "lucide-react";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PlaygroundHeader, formatDuration, useRunClock, useServiceModels } from "@/components/playground-kit";
 import { findTells } from "@/lib/humanizer/tells";
-import { MODEL_BY_ID } from "@/lib/models/catalog";
+import { DEFAULT_OUTPUT_LIMIT, budgetCeilingFor, outputBudgetCeiling } from "@/lib/models/catalog";
+import { humanizerModels } from "@/lib/humanizer/models";
 
 type Mode = "respond" | "rewrite";
 type Run = { requestId?: string; model?: string; durationMs?: number; ttftMs?: number | null; usage?: { prompt_tokens?: number; completion_tokens?: number }; finishReason?: string };
@@ -21,7 +22,7 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
   const [text, setText] = useState(SAMPLE_REWRITE);
   const [voice, setVoice] = useState("");
   const [maxTokens, setMaxTokens] = useState(2048);
-  const [maxTokensCap, setMaxTokensCap] = useState(8192);
+  const [maxTokensCap, setMaxTokensCap] = useState(DEFAULT_OUTPUT_LIMIT);
   const [answer, setAnswer] = useState("");
   const [view, setView] = useState<"raw" | "preview">("raw");
   const [busy, setBusy] = useState(false);
@@ -32,28 +33,9 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
   const abortRef = useRef<AbortController | null>(null);
   const elapsed = useRunClock(busy, startedAt);
 
-  // Fetch the max output cap for the selected model
+  // The budget ceiling is the largest limit the selected alias can send: the Humanizer's own eligible models for fr-humanizer.
   useEffect(() => {
-    async function fetchMaxOutput() {
-      try {
-        const res = await fetch("/api/admin/playground/humanizer", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          const modelData = data.data.find((m: any) => m.id === model);
-          if (modelData && modelData.context) {
-            // Use the model's maxOutput from the catalog
-            const profile = MODEL_BY_ID.get(model);
-            if (profile && profile.maxOutput) {
-              setMaxTokensCap(profile.maxOutput);
-            }
-          }
-        }
-      } catch {
-        // Ignore errors, keep default cap
-      }
-    }
-    if (model !== "fr-humanizer") fetchMaxOutput();
-    else setMaxTokensCap(131072); // fr-humanizer tries multiple models, use max possible
+    setMaxTokensCap(model === "fr-humanizer" ? budgetCeilingFor(humanizerModels()) : outputBudgetCeiling(model));
   }, [model]);
 
   const inputTells = useMemo(() => mode === "rewrite" ? findTells(text) : [], [mode, text]);

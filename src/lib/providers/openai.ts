@@ -1,5 +1,5 @@
 import { getProviderCredentials, type ProviderCredential } from "@/lib/providers/credentials";
-import { MODEL_BY_ID, type ModelProfile } from "@/lib/models/catalog";
+import { MODEL_BY_ID, modelOutputLimit, type ModelProfile } from "@/lib/models/catalog";
 import { parseChatRequest } from "@/lib/validation";
 
 export interface CanonicalChat { model: string; messages: unknown[]; stream?: boolean; max_tokens?: number; max_completion_tokens?: number; temperature?: number; top_p?: number; stop?: string | string[]; tools?: unknown[]; tool_choice?: unknown; parallel_tool_calls?: boolean; response_format?: unknown; reasoning_effort?: string; stream_options?: { include_usage?: boolean }; [key: string]: unknown; }
@@ -41,7 +41,9 @@ function buildMatildaBody(profile: ModelProfile, body: CanonicalChat, outputLimi
 export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat) {
   const { store: _store, prompt_cache_key: _affinityHint, ...providerInput } = body;
   const { max_completion_tokens, ...withoutCompletionLimit } = providerInput;
-  const outputLimit = max_completion_tokens ?? withoutCompletionLimit.max_tokens;
+  const requestedOutputLimit = max_completion_tokens ?? withoutCompletionLimit.max_tokens;
+  // Never send more than this upstream model accepts; the caller may ask for an alias-wide budget.
+  const outputLimit = requestedOutputLimit === undefined ? undefined : Math.min(requestedOutputLimit, modelOutputLimit(profile));
   const { max_tokens: _legacyLimit, ...providerFields } = withoutCompletionLimit;
   // GLM-5.3-Flash defaults to maximum reasoning effort, which can consume a
   // small output budget before it emits any answer text. Prefer low effort
