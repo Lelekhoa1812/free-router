@@ -59,6 +59,55 @@ describe("Chat Completions streaming startup",()=>{
     expect(mocks.upstreamChat.mock.calls[0][2].reasoning_effort).toBe(effort);
   });
 
+  it("routes a long prompt past a chain member with a smaller message limit instead of refusing it",async()=>{
+    const oldAlias=ALIASES["fr-quality"];
+    ALIASES["fr-quality"]=["nvidia/nvidia/nemotron-3-ultra-550b-a55b","matilda/matilda"];
+    mocks.getProviderCredentials.mockReturnValue([{provider:"nvidia",slot:1,secret:"test-secret",fingerprint:"test-fingerprint"}]);
+    mocks.upstreamChat.mockResolvedValue(new Response([
+      `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:"stop"}]})}\n\n`,"data: [DONE]\n\n",
+    ].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    try{
+      const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({model:"fr-quality",messages:[{role:"user",content:"x".repeat(40_000)}],stream:true}),
+      }));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("FR_OK");
+      expect(mocks.upstreamChat.mock.calls[0][0].id).toBe("nvidia/nvidia/nemotron-3-ultra-550b-a55b");
+    }finally{ALIASES["fr-quality"]=oldAlias;}
+  });
+
+  it("records a model-wide quota cooldown when every key of a chain member is out of quota",async()=>{
+    const oldAlias=ALIASES["fr-code"];
+    ALIASES["fr-code"]=["google/gemini-3.6-flash","nvidia/nvidia/nemotron-3-ultra-550b-a55b"];
+    mocks.getProviderCredentials.mockImplementation((provider:string)=>[{provider,slot:1,secret:"test-secret",fingerprint:`fp-${provider}`}]);
+    mocks.reserveQuota.mockImplementation(async({profile}:{profile:ModelProfile})=>profile.provider==="google"?{allowed:false,reason:"request_day",retryAfterMs:3_600_000}:{allowed:true});
+    mocks.upstreamChat.mockResolvedValue(new Response([
+      `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:"stop"}]})}\n\n`,"data: [DONE]\n\n",
+    ].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    try{
+      const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({model:"fr-code",messages:[{role:"user",content:"hi"}],stream:true}),
+      }));
+      expect(await response.text()).toContain("FR_OK");
+      const db=await mocks.getDb.mock.results[0]!.value;
+      const breakerWrites=db.collection().updateOne.mock.calls.filter((call:any[])=>call[1]?.$set?.reason==="quota");
+      expect(breakerWrites).toHaveLength(1);
+      expect(breakerWrites[0][0]).toEqual({provider:"google",model:"gemini-3.6-flash"});
+    }finally{ALIASES["fr-code"]=oldAlias;}
+  });
+
+  it("still refuses a long prompt pinned to the model whose limit it breaks",async()=>{
+    const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({model:"matilda/matilda",messages:[{role:"user",content:"x".repeat(40_000)}]}),
+    }));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({error:{code:"message_too_large"}});
+    expect(mocks.upstreamChat).not.toHaveBeenCalled();
+  });
+
   it("still rejects unsupported minimal reasoning on pinned Nemotron before dispatch",async()=>{
     const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
       method:"POST",headers:{"content-type":"application/json"},

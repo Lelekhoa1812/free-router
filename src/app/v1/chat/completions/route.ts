@@ -12,7 +12,7 @@ import { hashClientKey } from "@/lib/crypto";
 import { normalizeChatEvent,parseSseData } from "@/lib/providers/sse";
 import Ajv from "ajv";
 import { jsonError, readJson } from "@/lib/http";
-import { clearModelOverload, isPersistedModelCoolingDown, recordModelOverload } from "@/lib/models/overload-breaker";
+import { clearModelOverload, isPersistedModelCoolingDown, modelQuotaCooldownMs, recordModelOverload, recordModelQuotaCooldown } from "@/lib/models/overload-breaker";
 import { applyVerdict, classifyUpstream, summarizeFailures, type UpstreamVerdict } from "@/lib/failures";
 import { quotaFailure, quotaVerdict, reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 import { estimateOutputReserve, estimatePromptTokens, resolveUsage } from "@/lib/quota/estimate";
@@ -118,6 +118,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
         try {
           await db.collection("requests").updateOne({requestId:rid},{$setOnInsert:{requestId:rid,keyId,requestedModel:input.model,status:"admitted",createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000),alias}}, {upsert:true});
           for(const profile of candidates){
+            const triedFrom=failures.length;
             if(dispatched>=MAX_UPSTREAM_ATTEMPTS||aborter.signal.aborted)break;
             if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
             const credentials=await getProviderCredentials(profile.provider);
@@ -257,6 +258,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 if(activeScopes&&activeLease){await releaseAdmission(activeScopes,activeLease).catch(()=>undefined);activeScopes=undefined;activeLease=undefined;}
               }
             }
+            if(!semanticDelivered){const quotaMs=modelQuotaCooldownMs(failures.slice(triedFrom));if(quotaMs)await recordModelQuotaCooldown(db,profile.provider,profile.upstream,quotaMs).catch(()=>undefined);}
             if(!alias||semanticDelivered)break;
           }
           if(finalStatus!=="completed"&&finalStatus!=="failed"){
@@ -288,12 +290,17 @@ export async function POST(request: Request) {
   const internalClient = consumeInternalClient(request);
   const auth = internalClient ? { key: internalClient } : await authenticateClient(request, "chat", input.model);
   if ("error" in auth) return jsonError(auth.error === "invalid_api_key" ? 401 : 403, auth.error === "invalid_api_key" ? "Invalid API key" : "API key cannot access this request", String(auth.error), rid);
-  const alias = input.model.startsWith("fr-"); const category=input.model==="fr-auto"?await classifyAuto(input,String(auth.key._id),auth.key.allowJevRouting!==false):"code"; const declared = resolveCandidates(input.model,category,internalClient?INTERNAL_ALIASES:undefined); const candidates = declared.filter(p => supportsRequest(p,input));
+  const alias = input.model.startsWith("fr-"); const category=input.model==="fr-auto"?await classifyAuto(input,String(auth.key._id),auth.key.allowJevRouting!==false):"code"; const declared = resolveCandidates(input.model,category,internalClient?INTERNAL_ALIASES:undefined); let candidates = declared.filter(p => supportsRequest(p,input));
   if (!candidates.length) return declared.length ? jsonError(400, "The selected model does not support one or more requested capabilities", "unsupported_capability", rid) : jsonError(404, "Unknown or unavailable model", "model_not_found", rid);
-  for (const profile of candidates) {
-    try { buildProviderChatBody(profile, input); }
-    catch (error) { if (error instanceof ProviderRequestError) return jsonError(error.status, error.message, error.code, rid); }
-  }
+  // A candidate that cannot take this request (Matilda's 16,000-character message limit) is dropped from the chain;
+  // the request is refused only when no candidate can take it. Refusing it outright made fr-quality reject every
+  // long prompt although Matilda is tenth in its chain.
+  let refusal: ProviderRequestError | undefined;
+  candidates = candidates.filter((profile) => {
+    try { buildProviderChatBody(profile, input); return true; }
+    catch (error) { if (error instanceof ProviderRequestError) { refusal ??= error; return false; } return true; }
+  });
+  if (!candidates.length && refusal) return jsonError(refusal.status, refusal.message, refusal.code, rid);
   const failures: UpstreamVerdict[] = [];
   const db = await getDb();
   const promptTokens=estimatePromptTokens(input.messages,input.tools);
@@ -301,6 +308,7 @@ export async function POST(request: Request) {
   let dispatched = 0;
   const budgetEndsAt = Date.now() + NON_STREAM_BUDGET_MS;
   for (const profile of candidates) {
+    const triedFrom = failures.length;
     if(dispatched>=MAX_UPSTREAM_ATTEMPTS||Date.now()>budgetEndsAt||request.signal.aborted)break;
     if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
     const credentials = await getProviderCredentials(profile.provider);
@@ -385,6 +393,8 @@ export async function POST(request: Request) {
         if (quotaReservation) { const usage=attemptUsage||attemptContent||attemptTools?.length?resolveUsage(attemptUsage,promptTokens,attemptContent,attemptTools):undefined; await settleQuota(quotaReservation,{outcome:attemptOutcome,usage}).catch(()=>undefined); quotaReservation=undefined; }
       }
     }
+    const quotaMs = modelQuotaCooldownMs(failures.slice(triedFrom));
+    if (quotaMs) await recordModelQuotaCooldown(db, profile.provider, profile.upstream, quotaMs).catch(() => undefined);
     if (!alias) break;
   }
   void db.collection("requests").insertOne({requestId:rid,keyId:String(auth.key._id),requestedModel:input.model,status:"failed",failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:dispatched,createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000)}).catch(()=>undefined);

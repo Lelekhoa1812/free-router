@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  MODEL_QUOTA_MAX_MS,
+  MODEL_QUOTA_MIN_MS,
+  modelQuotaCooldownMs,
   MODEL_OVERLOAD_BASE_MS,
   MODEL_OVERLOAD_FAILURE_WINDOW_MS,
   MODEL_OVERLOAD_MAX_MS,
@@ -46,5 +49,20 @@ describe("shared model overload breaker policy", () => {
     const state = nextModelOverloadState(null, "google", "gemini-test", start);
     expect(state).toMatchObject({ provider: "google", model: "gemini-test" });
     expect(isModelCoolingDown({ cooldownUntil: new Date(start.getTime() - 1) }, start)).toBe(false);
+  });
+});
+
+describe("model quota cooldown", () => {
+  const ledger = { status: 429, reason: "429:quota_request_day", quotaExhausted: true, retryAfterMs: 8 * 3_600_000 };
+  const upstream429 = { status: 429, reason: "429:rate_limit" };
+  it("skips a model whose every attempt was refused for quota, for at most ten minutes", () => {
+    expect(modelQuotaCooldownMs([ledger, upstream429])).toBe(MODEL_QUOTA_MAX_MS);
+    expect(modelQuotaCooldownMs([upstream429])).toBe(MODEL_QUOTA_MIN_MS);
+    expect(modelQuotaCooldownMs([{ ...upstream429, retryAfterMs: 90_000 }])).toBe(90_000);
+  });
+  it("does not skip a model when an attempt failed another way, or for the gateway's own admission limit", () => {
+    expect(modelQuotaCooldownMs([])).toBeUndefined();
+    expect(modelQuotaCooldownMs([ledger, { status: 503, reason: "503:overload" }])).toBeUndefined();
+    expect(modelQuotaCooldownMs([{ status: 429, reason: "429:admission_denied" }])).toBeUndefined();
   });
 });
