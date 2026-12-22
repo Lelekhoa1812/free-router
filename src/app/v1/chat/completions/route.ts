@@ -39,8 +39,9 @@ async function classifyAuto(body:CanonicalChat,keyId:string,allowed:boolean) {
 }
 function supportsReasoningEffort(profile:ModelProfile,effort:string|undefined){
   // Nemotron's hosted API supports low/high; medium is already supported by
-  // this integration. Do not forward the unsupported Codex "minimal" value.
-  if(profile.id==="nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b")return effort==="low"||effort==="medium"||effort==="high";
+  // this integration.
+  // "minimal" turns its thinking off (buildProviderChatBody sends enable_thinking: false).
+  if(profile.id==="nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b")return effort==="minimal"||effort==="low"||effort==="medium"||effort==="high";
   return ["nvidia/z-ai/glm-5.3-flash","nvidia/deepseek-ai/deepseek-v4.1-flash","google/gemini-3.6-flash"].includes(profile.id);
 }
 function supportsRequest(profile: ModelProfile, body: CanonicalChat) {

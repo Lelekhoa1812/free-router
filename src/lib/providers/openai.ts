@@ -51,6 +51,13 @@ export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat
   const glmDefaults = profile.id === "nvidia/z-ai/glm-5.3-flash" && providerFields.reasoning_effort === undefined
     ? { reasoning_effort: "low" }
     : {};
+  // NVIDIA's hosted Nemotron models think before they answer, unstreamed, and the thinking counts against max_tokens:
+  // 2,570 of 2,981 output tokens for a short file, 40 s against 14 s with thinking off (23 Dec 2026). Their template
+  // takes enable_thinking; low or high effort did not reduce it. OpenAI's "minimal" effort maps to it.
+  if (profile.provider === "nvidia" && /nemotron/i.test(profile.upstream) && providerFields.reasoning_effort === "minimal") {
+    const { reasoning_effort: _minimal, ...rest } = providerFields;
+    return { ...rest, chat_template_kwargs: { enable_thinking: false }, ...(outputLimit === undefined ? {} : { max_tokens: outputLimit }), model: profile.upstream, stream: true };
+  }
   if (profile.provider === "matilda") return buildMatildaBody(profile, body, outputLimit);
   if (profile.provider === "mistral") {
     const messages = providerFields.messages as any[];

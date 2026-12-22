@@ -108,14 +108,21 @@ describe("Chat Completions streaming startup",()=>{
     expect(mocks.upstreamChat).not.toHaveBeenCalled();
   });
 
-  it("still rejects unsupported minimal reasoning on pinned Nemotron before dispatch",async()=>{
+  it("dispatches minimal reasoning on pinned Nemotron, where it turns thinking off",async()=>{
+    mocks.getProviderCredentials.mockReturnValue([{provider:"nvidia",slot:1,secret:"test-secret",fingerprint:"test-fingerprint"}]);
+    mocks.upstreamChat.mockResolvedValue(new Response([
+      `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:null}]})}\n\n`,
+      `data: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:"stop"}]})}\n\n`,
+      "data: [DONE]\n\n",
+    ].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
     const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
       method:"POST",headers:{"content-type":"application/json"},
-      body:JSON.stringify({model:"nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",messages:[{role:"user",content:"hello"}],reasoning_effort:"minimal"}),
+      body:JSON.stringify({model:"nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",messages:[{role:"user",content:"hello"}],reasoning_effort:"minimal",stream:true}),
     }));
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({error:{code:"unsupported_capability"}});
-    expect(mocks.upstreamChat).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("FR_OK");
+    expect(mocks.upstreamChat).toHaveBeenCalledOnce();
+    expect(mocks.upstreamChat.mock.calls[0][2].reasoning_effort).toBe("minimal");
   });
 
   it.each(["low","minimal"])("keeps Nemotron alias %s effort semantics",async(effort)=>{
@@ -135,7 +142,8 @@ describe("Chat Completions streaming startup",()=>{
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("FR_OK");
       expect(mocks.upstreamChat).toHaveBeenCalledOnce();
-      expect(mocks.upstreamChat.mock.calls[0][2].reasoning_effort).toBe(effort==="low"?"low":undefined);
+      // Nemotron takes both: minimal turns its thinking off in buildProviderChatBody.
+      expect(mocks.upstreamChat.mock.calls[0][2].reasoning_effort).toBe(effort);
     } finally { ALIASES["fr-fast"]=oldAlias; }
   });
 
