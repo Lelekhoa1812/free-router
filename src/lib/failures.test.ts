@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyVerdict, classifyUpstream, retryAfterMs, summarizeFailures, type UpstreamVerdict } from "./failures";
+import { applyVerdict, classifyUpstream, retryAfterMs, summarizeFailures, upstreamRetryAfter, type UpstreamVerdict } from "./failures";
 
 describe("classifyUpstream", () => {
   it("marks the credential invalid on 401 and rotates it", () => {
@@ -129,5 +129,27 @@ describe("applyVerdict", () => {
       { $set: { authStatus: "invalid", checkedAt: expect.any(Date) } },
       { upsert: true },
     );
+  });
+});
+
+describe("upstreamRetryAfter", () => {
+  const now = Date.parse("2026-12-23T03:00:00Z");
+  const reset = Date.parse("2026-12-24T00:00:00Z");
+  it("keeps an upstream Retry-After", async () => {
+    expect(await upstreamRetryAfter(new Response("{}", { status: 429, headers: { "retry-after": "12" } }), now)).toBe("12");
+  });
+  it("reads OpenRouter's daily reset from the error body when no Retry-After is sent", async () => {
+    const body = { error: { message: "Rate limit exceeded: free-models-per-day.", code: 429, metadata: { headers: { "X-RateLimit-Limit": "50", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": String(reset) } } } };
+    const after = await upstreamRetryAfter(new Response(JSON.stringify(body), { status: 429 }), now);
+    expect(after).toBe(String(21 * 3600));
+    expect(retryAfterMs(after, now)).toBe(21 * 3600 * 1000);
+  });
+  it("reads an X-RateLimit-Reset header in epoch seconds", async () => {
+    expect(await upstreamRetryAfter(new Response("{}", { status: 429, headers: { "x-ratelimit-reset": String(reset / 1000) } }), now)).toBe(String(21 * 3600));
+  });
+  it("gives nothing for other failures or a reset already past", async () => {
+    expect(await upstreamRetryAfter(new Response("{}", { status: 503 }), now)).toBeNull();
+    expect(await upstreamRetryAfter(new Response("{}", { status: 429, headers: { "x-ratelimit-reset": String(now - 1000) } }), now)).toBeNull();
+    expect(await upstreamRetryAfter(new Response("not json", { status: 429 }), now)).toBeNull();
   });
 });

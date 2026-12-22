@@ -13,7 +13,7 @@ import { normalizeChatEvent,parseSseData } from "@/lib/providers/sse";
 import Ajv from "ajv";
 import { jsonError, readJson } from "@/lib/http";
 import { clearModelOverload, isPersistedModelCoolingDown, modelQuotaCooldownMs, recordModelOverload, recordModelQuotaCooldown } from "@/lib/models/overload-breaker";
-import { applyVerdict, classifyUpstream, summarizeFailures, type UpstreamVerdict } from "@/lib/failures";
+import { applyVerdict, classifyUpstream, summarizeFailures, upstreamRetryAfter, type UpstreamVerdict } from "@/lib/failures";
 import { quotaFailure, quotaVerdict, reserveQuota, settleQuota, type QuotaReservation } from "@/lib/quota/ledger";
 import { estimateOutputReserve, estimatePromptTokens, resolveUsage } from "@/lib/quota/estimate";
 import { tokenCounts } from "@/lib/usage/tokens";
@@ -167,7 +167,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 const requestStartedAt=new Date();
                 const upstream=await upstreamChat(profile,credential,body,aborter.signal);
                 if(!upstream.ok||!upstream.body){
-                  const verdict=classifyUpstream({status:upstream.status,providerCode:await upstreamErrorCode(upstream),retryAfter:upstream.headers.get("retry-after")});
+                  const verdict=classifyUpstream({status:upstream.status,providerCode:await upstreamErrorCode(upstream),retryAfter:await upstreamRetryAfter(upstream)});
                   attemptOutcome="pre_dispatch";
                   failures.push(verdict);
                   await db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:verdict.reason}});
@@ -359,7 +359,7 @@ export async function POST(request: Request) {
         const requestStartedAt=new Date();
         const upstream = await upstreamChat(profile, credential, body, request.signal);
         if (!upstream.ok || !upstream.body) {
-          const verdict=classifyUpstream({status:upstream.status,providerCode:await upstreamErrorCode(upstream),retryAfter:upstream.headers.get("retry-after")});
+          const verdict=classifyUpstream({status:upstream.status,providerCode:await upstreamErrorCode(upstream),retryAfter:await upstreamRetryAfter(upstream)});
           attemptOutcome="pre_dispatch";
           failures.push(verdict);await releaseAdmission(scopes,lease);
           await applyVerdict(db,verdict,{provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint});

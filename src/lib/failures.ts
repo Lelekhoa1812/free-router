@@ -40,6 +40,33 @@ export function retryAfterMs(value: string | null | undefined, now = Date.now())
   return Math.min(maxCooldownMs, Math.max(0, delay));
 }
 
+/**
+ * When an upstream says it may be tried again, as a Retry-After value. OpenRouter's free tier refuses with 429 and no
+ * Retry-After once an account's 50 requests a day are used, and gives the reset time (epoch milliseconds) as
+ * X-RateLimit-Reset, in the response headers or inside error.metadata.headers. Without it the binding cooled for the
+ * default 30 s and every exhausted key was tried again each time (23 Dec 2026: up to 15 s per request on refusals).
+ */
+export async function upstreamRetryAfter(response: Response, now = Date.now()): Promise<string | null> {
+  const header = response.headers.get("retry-after");
+  if (header) return header;
+  if (response.status !== 429) return null;
+  let reset: unknown = response.headers.get("x-ratelimit-reset");
+  if (!reset) {
+    try {
+      const body = (await response.clone().json()) as { error?: { metadata?: { headers?: Record<string, unknown> } } };
+      const headers = body?.error?.metadata?.headers ?? {};
+      reset = Object.entries(headers).find(([name]) => name.toLowerCase() === "x-ratelimit-reset")?.[1];
+    } catch {
+      return null;
+    }
+  }
+  const value = Number(reset);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  // Epoch milliseconds (OpenRouter) or seconds; a small number is a delay in seconds already.
+  const at = value > 1e12 ? value : value > 1e9 ? value * 1000 : now + value * 1000;
+  return at > now ? String(Math.ceil((at - now) / 1000)) : null;
+}
+
 function reason(status: number | null, providerCode?: string) {
   const detail = (providerCode ?? "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 80);
   if (status === null) return "transport_error";
