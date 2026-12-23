@@ -37,6 +37,10 @@ describe("classifyUpstream", () => {
     expect(verdict).toMatchObject({ action: "continue", binding: "cooldown", retryAfterMs: 45_000 });
   });
 
+  it("treats a 504 (no response in time) like a 503: the next model, and this one cools down", () => {
+    expect(classifyUpstream({ status: 504, providerCode: "upstream_headers_timeout" })).toMatchObject({ action: "stop_model", overload: true, binding: "cooldown" });
+  });
+
   it("stops the model and trips the overload breaker on 503", () => {
     expect(classifyUpstream({ status: 503 })).toMatchObject({ action: "stop_model", overload: true, binding: "cooldown" });
   });

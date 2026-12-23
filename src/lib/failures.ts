@@ -106,7 +106,9 @@ export function classifyUpstream(input: UpstreamFailureInput): UpstreamVerdict {
   if (status === 429) {
     return { status, action: "continue", reason: label, binding: "cooldown", retryAfterMs: retryAfterMs(input.retryAfter, now) };
   }
-  if (status === 503) {
+  if (status === 503 || status === 504) {
+    // 504: the model did not start its response in time (a gateway timeout upstream, or FreeRouter's own headers limit).
+    // Like 503 it is the model, not this credential, so the next model is tried and this one cools down.
     return { status, action: "stop_model", reason: label, binding: "cooldown", retryAfterMs: retryAfterMs(input.retryAfter, now), overload: true };
   }
   if (status >= 500) {

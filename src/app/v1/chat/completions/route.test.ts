@@ -98,6 +98,35 @@ describe("Chat Completions streaming startup",()=>{
     }finally{ALIASES["fr-code"]=oldAlias;}
   });
 
+  it("drops a stream that sends nothing before its content and answers from the next model (Codoptic re-bench sysC7)",async()=>{
+    const oldAlias=ALIASES["fr-code"];
+    const oldIdle=process.env.FREEROUTER_UPSTREAM_IDLE_MS;
+    process.env.FREEROUTER_UPSTREAM_IDLE_MS="1000";
+    ALIASES["fr-code"]=["google/gemini-3.6-flash","nvidia/nvidia/nemotron-3-ultra-550b-a55b"];
+    mocks.getProviderCredentials.mockImplementation((provider:string)=>[{provider,slot:1,secret:"test-secret",fingerprint:`fp-${provider}`}]);
+    mocks.upstreamChat.mockImplementation(async(profile:ModelProfile)=>profile.provider==="google"
+      // Headers arrive, then nothing: a queued or stalled upstream.
+      ?new Response(new ReadableStream({start(){}}),{status:200,headers:{"content-type":"text/event-stream"}})
+      :new Response([`data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:"stop"}]})}\n\n`,"data: [DONE]\n\n"].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    try{
+      const started=Date.now();
+      const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({model:"fr-code",messages:[{role:"user",content:"hi"}],stream:true}),
+      }));
+      expect(await response.text()).toContain("FR_OK");
+      expect(Date.now()-started).toBeLessThan(4_000);
+      expect(mocks.upstreamChat.mock.calls.map((call:any[])=>call[0].provider)).toEqual(["google","nvidia"]);
+      const db=await mocks.getDb.mock.results[0]!.value;
+      // The overload breaker's write is an update pipeline keyed on the model alone, so later requests skip it.
+      const overloads=db.collection().updateOne.mock.calls.filter((call:any[])=>Array.isArray(call[1])&&call[0]?.provider==="google"&&call[0]?.model==="gemini-3.6-flash");
+      expect(overloads.length).toBeGreaterThan(0);
+    }finally{
+      ALIASES["fr-code"]=oldAlias;
+      if(oldIdle===undefined)delete process.env.FREEROUTER_UPSTREAM_IDLE_MS;else process.env.FREEROUTER_UPSTREAM_IDLE_MS=oldIdle;
+    }
+  },10_000);
+
   it("still refuses a long prompt pinned to the model whose limit it breaks",async()=>{
     const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
       method:"POST",headers:{"content-type":"application/json"},

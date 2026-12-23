@@ -143,4 +143,39 @@ describe("TokenHarbor provider compatibility", () => {
       expect(JSON.parse(String(init?.body))).toEqual({ model: "deepseek-v4.1-flash:free", messages: [{ role: "user", content: "hello" }], stream: true });
     } finally { fetchMock.mockRestore(); }
   });
+
+  it("ends an attempt whose upstream sends no response headers in time, as a 504 the router moves past", async () => {
+    // Codoptic re-bench sysC7: a stalled upstream held each request for the whole 275 s budget before a 429.
+    const previous = process.env.FREEROUTER_UPSTREAM_HEADERS_MS;
+    process.env.FREEROUTER_UPSTREAM_HEADERS_MS = "1000";
+    const mistral = MODEL_BY_ID.get(publicModels().find((model) => MODEL_BY_ID.get(model.id)?.provider === "mistral")!.id)!;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      (init?.signal as AbortSignal).addEventListener("abort", () => reject((init?.signal as AbortSignal).reason), { once: true });
+    }));
+    try {
+      const started = Date.now();
+      const response = await upstreamChat(mistral, { provider: "mistral", slot: 1, label: "Mistral key", secret: "s", fields: {}, fingerprint: "fp" }, { model: mistral.id, messages: [{ role: "user", content: "hello" }] });
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(response.status).toBe(504);
+      expect((await response.json()).error.code).toBe("upstream_headers_timeout");
+    } finally {
+      fetchMock.mockRestore();
+      if (previous === undefined) delete process.env.FREEROUTER_UPSTREAM_HEADERS_MS; else process.env.FREEROUTER_UPSTREAM_HEADERS_MS = previous;
+    }
+  });
+
+  it("passes the caller's own cancel through rather than reporting it as a timeout", async () => {
+    const mistral = MODEL_BY_ID.get(publicModels().find((model) => MODEL_BY_ID.get(model.id)?.provider === "mistral")!.id)!;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      const signal = init?.signal as AbortSignal;
+      if (signal.aborted) reject(new Error("cancelled by caller"));
+      signal.addEventListener("abort", () => reject(new Error("cancelled by caller")), { once: true });
+    }));
+    const caller = new AbortController();
+    try {
+      const pending = upstreamChat(mistral, { provider: "mistral", slot: 1, label: "Mistral key", secret: "s", fields: {}, fingerprint: "fp" }, { model: mistral.id, messages: [{ role: "user", content: "hello" }] }, caller.signal);
+      caller.abort();
+      await expect(pending).rejects.toThrow("cancelled by caller");
+    } finally { fetchMock.mockRestore(); }
+  });
 });

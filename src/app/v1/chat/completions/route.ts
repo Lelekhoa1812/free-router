@@ -4,7 +4,7 @@ import { authenticateClient, consumeInternalClient } from "@/lib/auth/client";
 import { ALIASES, MODEL_BY_ID, type ModelProfile } from "@/lib/models/catalog";
 import { INTERNAL_ALIASES } from "@/lib/models/internal-aliases";
 import { getProviderCredentials } from "@/lib/providers/credentials";
-import { buildProviderChatBody, ProviderRequestError, translateChatRequest, upstreamChat, type CanonicalChat } from "@/lib/providers/openai";
+import { buildProviderChatBody, ProviderRequestError, translateChatRequest, upstreamChat, upstreamIdleMs, type CanonicalChat } from "@/lib/providers/openai";
 import { checkAdmission, releaseAdmission } from "@/lib/coordination";
 import { getKv, useDailyBudgets } from "@/lib/coordination";
 import { callSystemOne } from "@/lib/jev";
@@ -218,7 +218,10 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                   return false;
                 };
                 while(!doneSent){
-                  const {done,value}=await activeReader.read();if(done)break;
+                  // Before any content has reached the caller, a stream that sends nothing for upstreamIdleMs() is dropped and the next candidate tried.
+                  let idleTimer:ReturnType<typeof setTimeout>|undefined;
+                  const next=semanticDelivered?activeReader.read():Promise.race([activeReader.read(),new Promise<never>((_,reject)=>{idleTimer=setTimeout(()=>reject(new Error("upstream_stream_idle")),upstreamIdleMs())})]);
+                  const {done,value}=await next.finally(()=>{if(idleTimer)clearTimeout(idleTimer)});if(done)break;
                   buffer+=decoder.decode(value,{stream:true});if(buffer.length>4*1024*1024)throw new Error("upstream_event_too_large");const parts=buffer.split(/\r?\n\r?\n/);buffer=parts.pop()||"";
                   for(const part of parts)parseEvent(part);
                   if(doneSent)break;
@@ -251,6 +254,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 if(activeScopes&&activeLease){await releaseAdmission(activeScopes,activeLease).catch(()=>undefined);activeScopes=undefined;activeLease=undefined;}
                 if(aborter.signal.aborted){failures.push(verdictFor(null,"aborted"));break;}
                 const reason=error instanceof Error?error.message:"upstream_error";failures.push(verdictFor(null,reason));
+                if(reason==="upstream_stream_idle")await recordModelOverload(db,profile.provider,profile.upstream).catch(()=>undefined);
                 if(semanticDelivered){failFrame("Upstream stream failed",reason==="upstream_protocol_error"?reason:"upstream_stream_error");finalStatus="failed";break;}
                 await db.collection("requests").updateOne({requestId:rid},{$set:{status:"retrying",[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:reason}}).catch(()=>undefined);
               }finally{

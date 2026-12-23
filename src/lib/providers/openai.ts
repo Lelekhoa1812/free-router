@@ -81,6 +81,18 @@ export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat
   return { ...providerFields, ...glmDefaults, ...(outputLimit === undefined ? {} : { max_tokens: outputLimit }), model: profile.upstream, stream: true };
 }
 
+/** How long an upstream model may take to send its response headers before the attempt moves on. */
+export function upstreamHeadersMs(): number {
+  const value = Number(process.env.FREEROUTER_UPSTREAM_HEADERS_MS);
+  return Number.isFinite(value) && value >= 1_000 ? value : 60_000;
+}
+
+/** How long a stream may send nothing before any of its content has reached the caller. */
+export function upstreamIdleMs(): number {
+  const value = Number(process.env.FREEROUTER_UPSTREAM_IDLE_MS);
+  return Number.isFinite(value) && value >= 1_000 ? value : 90_000;
+}
+
 export async function upstreamChat(profile: ModelProfile, credential: ProviderCredential, body: CanonicalChat, signal?: AbortSignal) {
   const { providers } = await import("@/lib/env");
   const config = providers.find((p) => p.id === profile.provider)!;
@@ -89,7 +101,22 @@ export async function upstreamChat(profile: ModelProfile, credential: ProviderCr
   const matilda = profile.provider === "matilda";
   const headers: Record<string, string> = { authorization: `Bearer ${credential.secret}`, "content-type": "application/json", accept: matilda ? "text/event-stream, application/json" : "text/event-stream" };
   if (profile.provider === "openrouter") { headers["HTTP-Referer"] = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://freerouter.local"; headers["X-Title"] = "FreeRouter"; }
-  const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(upstreamBody), signal, cache: "no-store" });
+  // A model that has not started its response by UPSTREAM_HEADERS_MS is queued or stalled: this attempt ends and the
+  // next candidate is tried. Without it one stalled model held the request for the whole 275 s gateway budget and the
+  // caller got a 429 at the end (Codoptic re-bench sysC7: turns of 300 to 840 s before any output).
+  const headersTimer = new AbortController();
+  const timer = setTimeout(() => headersTimer.abort(new Error("upstream_headers_timeout")), upstreamHeadersMs());
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "POST", headers, body: JSON.stringify(upstreamBody), signal: signal ? AbortSignal.any([signal, headersTimer.signal]) : headersTimer.signal, cache: "no-store" });
+  } catch (error) {
+    if (headersTimer.signal.aborted && !signal?.aborted) {
+      return Response.json({ error: { message: `${profile.upstream} sent no response within ${Math.round(upstreamHeadersMs() / 1000)} s`, type: "server_error", param: null, code: "upstream_headers_timeout" } }, { status: 504, headers: { "cache-control": "no-store" } });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   if (matilda && response.ok) {
     const contentType = response.headers.get("content-type") || "";
     if (!contentType.includes("text/event-stream")) {
