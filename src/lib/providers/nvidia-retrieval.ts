@@ -1,3 +1,4 @@
+import { isDegradedFunction } from "@/lib/failures";
 import type { RerankModelProfile, DocumentModelProfile } from "@/lib/models/retrieval-catalog";
 
 export const NVIDIA_RETRIEVAL_BASE_URL = "https://ai.api.nvidia.com/v1/retrieval";
@@ -137,14 +138,16 @@ export function normalizeRerankResponse(profile: RerankModelProfile, payload: Re
 
 async function providerFailure(response: Response) {
   let providerCode: string | undefined;
+  let status = response.status;
   try {
     const errorBody = await response.clone().json() as any;
+    if (status === 400 && isDegradedFunction(errorBody)) status = 503;
     const code = errorBody?.error?.code ?? errorBody?.error?.type ?? errorBody?.code ?? errorBody?.status;
     if (typeof code === "string" && /^[a-zA-Z0-9_.-]{1,80}$/.test(code)) providerCode = code;
   } catch {
     // Upstream bodies can echo the request text, so they are never copied to clients.
   }
-  return new RetrievalProviderError("Retrieval provider request failed", response.status, "upstream_retrieval_error", providerCode, response.headers.get("retry-after") ?? undefined);
+  return new RetrievalProviderError("Retrieval provider request failed", status, "upstream_retrieval_error", providerCode, response.headers.get("retry-after") ?? undefined);
 }
 
 export async function upstreamRerank(profile: RerankModelProfile, credential: RetrievalCredential, body: CanonicalRerankRequest, signal?: AbortSignal): Promise<NormalizedRerankResponse> {

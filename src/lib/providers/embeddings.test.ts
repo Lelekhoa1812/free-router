@@ -79,6 +79,12 @@ describe("provider embedding adapter", () => {
     expect(decoded.data[0]?.embedding).toEqual(values);
   });
 
+  it("reports NVIDIA's degraded function as unavailable, not as a bad request", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: 400, detail: "Function id 'x': DEGRADED function cannot be invoked" }), { status: 400 })));
+    await expect(upstreamEmbedding({ id: "nvidia/e", provider: "nvidia", upstream: "e" }, { secret: "s" } as any, { model: "nvidia/e", input: "x" } as any))
+      .rejects.toMatchObject({ status: 503 });
+  });
+
   it("sanitizes provider failures and preserves status, safe code, and Retry-After", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { type: "rate_limit", message: "input was secret prompt text" } }), { status: 429, headers: { "retry-after": "12" } }));
     vi.stubGlobal("fetch", fetch);

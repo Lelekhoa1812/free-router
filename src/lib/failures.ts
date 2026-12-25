@@ -73,6 +73,12 @@ function reason(status: number | null, providerCode?: string) {
   return detail ? `${status}:${detail}` : String(status);
 }
 
+/** NVIDIA's answer while a hosted model is down; OpenRouter passes the same text on inside error.message. */
+export function isDegradedFunction(body: unknown): boolean {
+  const value = body as { detail?: unknown; error?: { message?: unknown } } | null | undefined;
+  return [value?.detail, value?.error?.message].some((text) => typeof text === "string" && text.includes("DEGRADED function"));
+}
+
 /**
  * Map a provider response to the gateway's retry decision.
  *

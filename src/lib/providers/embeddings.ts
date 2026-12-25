@@ -1,3 +1,4 @@
+import { isDegradedFunction } from "@/lib/failures";
 import { providers } from "@/lib/env";
 
 export type EmbeddingProvider = "google" | "nvidia" | "openrouter" | "novita" | "hyperbolic" | "inference" | "azure";
@@ -202,15 +203,18 @@ export async function upstreamEmbedding(
   });
   if (!response.ok) {
     let providerCode: string | undefined;
+    // A model that is down answers 400; it is reported as unavailable so the caller is not told its request was bad.
+    let status = response.status;
     try {
       const errorBody = await response.clone().json() as any;
+      if (status === 400 && isDegradedFunction(errorBody)) status = 503;
       providerCode = safeProviderCode(errorBody?.error?.code ?? errorBody?.error?.type ?? errorBody?.code);
     } catch {
       // Do not expose arbitrary upstream response bodies; they can contain input text.
     }
     throw new EmbeddingProviderError(
       "Embedding provider request failed",
-      response.status,
+      status,
       "upstream_embedding_error",
       providerCode,
       response.headers.get("retry-after") ?? undefined,

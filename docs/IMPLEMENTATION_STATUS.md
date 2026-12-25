@@ -88,7 +88,9 @@ Production smoke on `free-router-mauve.vercel.app` (deployment `dpl_2tN7ybAmBSex
 
 The owner's re-run of the NVIDIA probe matched the 25 December results for every dead or silent model (Ultra 404; Bolt, Kimi K3.1 Pro, MiniMax M3.1 Flash, Step 5 Preview and Inkling 2 Small silent; image screening 503). Coding scores moved by up to two tasks between runs, so treat small gaps as noise. NVIDIA embeddings and rerank still answered DEGRADED or timed out.
 
-New OpenRouter free models: Particle-1 passed text, tools, schema, image and 6/6 coding and joins `fr-code`, `fr-quality` and `fr-vision`. Flint 1.1 (3/6, slow) is experimental. GLM 5.3 and INTELLECT-4 were rate-limited upstream and are experimental. ScaleDown Toolcall is a tool-call decoder that refuses plain chat and is not catalogued. GLM 5.3 Flash on NVIDIA is now last in `fr-quality`, pending the deployed stream check below. Chat responses now return Gemini's `extra_content` on tool calls, and other providers have it removed from requests.
+New OpenRouter free models: Particle-1 passed text, tools, schema, image and 6/6 coding and joins `fr-code`, `fr-quality` and `fr-vision`. Flint 1.1 (3/6, slow) is experimental. GLM 5.3 and INTELLECT-4 were rate-limited upstream and are experimental. ScaleDown Toolcall is a tool-call decoder that refuses plain chat and is not catalogued. GLM 5.3 Flash on NVIDIA failed its deployed stream check (no content in 68 s, then 503) and stays experimental. Chat responses now return Gemini's `extra_content` on tool calls, and other providers have it removed from requests. The `/v1/responses` bridge does not carry the signature, so Gemini gets the placeholder there.
+
+Production smoke on 26 December: `fr-vision` and Particle-1 read the test image; Particle-1 streamed; the Gemini tool loop passed streamed and non-streamed with the signature returned; `google/gemini-embedding-2` answered 3,072 dimensions. NVIDIA embeddings answered 400 for a degraded model after 246 s; embeddings and rerank now report that as 503.
 
 ## Production moved to a new Vercel account (2026-12-14)
 
