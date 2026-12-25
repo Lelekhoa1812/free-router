@@ -93,3 +93,6 @@ demo/interview/out/
 .env.production.local
 .env.local
 .env*
+
+# Local output of scripts/nvidia-nim-probe.mjs
+nvidia-probe.json

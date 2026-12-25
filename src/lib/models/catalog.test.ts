@@ -64,11 +64,10 @@ describe("model registry",()=>{
     expect(MODEL_BY_ID.get(id)?.status).toBe("experimental");
     expect(publicModels().map(m=>m.id)).not.toContain(id);
   });
-  it("keeps GLM-5.3-Flash out of public routing until a deployed gateway stream is verified",()=>{
+  it("keeps GLM-5.3-Flash out of fr-code and fr-fast while it is slow and weak on the coding probe",()=>{
     const id="nvidia/z-ai/glm-5.3-flash";
-    expect(MODEL_BY_ID.get(id)?.status).toBe("experimental");
-    expect(publicModels().map(m=>m.id)).not.toContain(id);
     expect(ALIASES["fr-code"]).not.toContain(id);
+    expect(ALIASES["fr-fast"]).not.toContain(id);
   });
   it("keeps Gemini 3 Flash Preview out of public discovery after repeated production gateway failures",()=>{
     const id="google/gemini-3-flash-preview";

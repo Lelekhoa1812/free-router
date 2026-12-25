@@ -50,6 +50,14 @@ function withGeminiSignatures(messages: any[]) {
   });
 }
 
+// A caller may echo Gemini's extra_content back after the alias has moved to another provider, which does not know the
+// field and may refuse the request for it.
+function withoutToolExtras(messages: any[]) {
+  return messages.map((message) => message?.tool_calls?.some((call: any) => call?.extra_content)
+    ? { ...message, tool_calls: message.tool_calls.map(({ extra_content: _extra, ...call }: any) => call) }
+    : message);
+}
+
 export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat) {
   const { store: _store, prompt_cache_key: _affinityHint, ...providerInput } = body;
   const { max_completion_tokens, ...withoutCompletionLimit } = providerInput;
@@ -70,8 +78,8 @@ export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat
     const { reasoning_effort: _minimal, ...rest } = providerFields;
     return { ...rest, chat_template_kwargs: { enable_thinking: false }, ...(outputLimit === undefined ? {} : { max_tokens: outputLimit }), model: profile.upstream, stream: true };
   }
-  if (profile.provider === "google" && Array.isArray(providerFields.messages)) providerFields.messages = withGeminiSignatures(providerFields.messages as any[]) as typeof providerFields.messages;
-  if (profile.provider === "matilda") return buildMatildaBody(profile, body, outputLimit);
+  if (Array.isArray(providerFields.messages)) providerFields.messages = (profile.provider === "google" ? withGeminiSignatures : withoutToolExtras)(providerFields.messages as any[]) as typeof providerFields.messages;
+  if (profile.provider === "matilda") return buildMatildaBody(profile, { ...body, messages: providerFields.messages }, outputLimit);
   if (profile.provider === "mistral") {
     const messages = providerFields.messages as any[];
     const hasDeveloper = messages.some((message) => message?.role === "developer");

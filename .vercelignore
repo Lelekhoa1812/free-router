@@ -93,3 +93,4 @@ demo/interview/out/
 
 # Exclude every local environment file from CLI deployment uploads.
 .env*
+nvidia-probe.json

@@ -84,6 +84,12 @@ Not verified: NVIDIA image input (its safety screening answered 503), NVIDIA emb
 
 Production smoke on `free-router-mauve.vercel.app` (deployment `dpl_2tN7ybAmBSexfYqeGbd3RZhNwpFw`): `fr-fast`, `fr-code`, `fr-quality`, `fr-auto`, Qwen4 and Inkling 2 Mini answered; tool continuation passed on Gemini 3.6 Flash, Gemini 3.5 Flash-Lite and `fr-code`. `fr-vision` and embeddings were not smoked.
 
+## Second probe and OpenRouter newcomers (2026-12-26)
+
+The owner's re-run of the NVIDIA probe matched the 25 December results for every dead or silent model (Ultra 404; Bolt, Kimi K3.1 Pro, MiniMax M3.1 Flash, Step 5 Preview and Inkling 2 Small silent; image screening 503). Coding scores moved by up to two tasks between runs, so treat small gaps as noise. NVIDIA embeddings and rerank still answered DEGRADED or timed out.
+
+New OpenRouter free models: Particle-1 passed text, tools, schema, image and 6/6 coding and joins `fr-code`, `fr-quality` and `fr-vision`. Flint 1.1 (3/6, slow) is experimental. GLM 5.3 and INTELLECT-4 were rate-limited upstream and are experimental. ScaleDown Toolcall is a tool-call decoder that refuses plain chat and is not catalogued. GLM 5.3 Flash on NVIDIA is now last in `fr-quality`, pending the deployed stream check below. Chat responses now return Gemini's `extra_content` on tool calls, and other providers have it removed from requests.
+
 ## Production moved to a new Vercel account (2026-12-14)
 
 The old project `free-router-olive.vercel.app` began returning 402 `DEPLOYMENT_DISABLED`. Production now runs at `https://free-router-mauve.vercel.app` on the `liam-4657` Vercel project with a fresh MongoDB database `freerouter_prod`, new `STATE_ENCRYPTION_KEY`, `CLIENT_KEY_HASH_SECRET`, admin and cron secrets, and provider keys re-seeded with `scripts/seed-provider-credentials.ts` (91 of 101 probed healthy; Groq and APInex slots were "unknown"). Client keys, logs and admin users from the old database were not carried over, so every client needs a new key. Evidence recorded below this entry that names the old URL was gathered on the old deployment.

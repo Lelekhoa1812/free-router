@@ -364,6 +364,21 @@ describe("Chat Completions streaming startup",()=>{
     expect(mocks.authenticateClient).not.toHaveBeenCalled();
   });
 
+  it("returns Gemini's thought signature on a non-streaming tool call so the caller can send it back",async()=>{
+    const extra={google:{thought_signature:"sig-1"}};
+    mocks.upstreamChat.mockResolvedValue(new Response([
+      `data: ${JSON.stringify({choices:[{index:0,delta:{tool_calls:[{index:0,id:"c1",type:"function",function:{name:"f",arguments:"{}"},extra_content:extra}]},finish_reason:null}]})}\n\n`,
+      `data: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:"tool_calls"}]})}\n\n`,
+      "data: [DONE]\n\n",
+    ].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({model:"google/gemini-3.6-flash",messages:[{role:"user",content:"call f"}],tools:[{type:"function",function:{name:"f",parameters:{type:"object"}}}]}),
+    }));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({choices:[{message:{tool_calls:[{id:"c1",extra_content:extra}]}}]});
+  });
+
   it("returns a distinct quota error and Retry-After when the local ledger denies a request",async()=>{
     mocks.reserveQuota.mockResolvedValue({allowed:false,reason:"request_day",retryAfterMs:120_000});
     const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{

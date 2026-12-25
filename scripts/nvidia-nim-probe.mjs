@@ -101,7 +101,8 @@ async function basic(model, key) {
   const result = {};
   const text = await chat(key, { model, messages: [{ role: "user", content: "Reply with exactly: FR_TEXT_OK" }], max_tokens: 2048 });
   result.text = { pass: text.ok && /FR_TEXT_OK/.test(text.content), ...brief(text) };
-  if (!text.ok && [404, 410, 401, 403].includes(text.status)) return result;
+  // A model that is gone, refuses the key or never answers would fail every later check the same way.
+  if (!text.ok && [0, 404, 410, 401, 403].includes(text.status)) return result;
 
   const ask = [{ role: "system", content: "Use tools when they help." }, { role: "user", content: "What is the weather in Hanoi right now?" }];
   const auto = await chat(key, { model, messages: ask, tools: [TOOL], tool_choice: "auto", max_tokens: 2048 });
