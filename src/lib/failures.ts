@@ -87,6 +87,16 @@ export function classifyUpstream(input: UpstreamFailureInput): UpstreamVerdict {
   if (status === null) {
     return { status: null, action: "continue", reason: label };
   }
+  // Groq refuses a restricted account with 400, not 401/403. It is the key's account at fault, so the next key is tried
+  // (25 Dec 2026: five of six configured accounts answered "organization_restricted" and one still served).
+  if (status === 400 && input.providerCode === "organization_restricted") {
+    return { status: 403, action: "continue", reason: label, credential: "invalid" };
+  }
+  // NVIDIA answers 400 "DEGRADED function cannot be invoked" while a hosted model is down (25 Dec 2026). The request
+  // is fine, so it is treated as the model being overloaded: the next model is tried and this one cools down.
+  if (status === 400 && input.providerCode === "degraded_function") {
+    return { status: 503, action: "stop_model", reason: label, binding: "cooldown", retryAfterMs: retryAfterMs(input.retryAfter, now), overload: true };
+  }
   if (status === 400 || status === 413 || status === 422) {
     // The upstream rejected this request shape. Retrying other credentials
     // cannot help, and the binding is not at fault.

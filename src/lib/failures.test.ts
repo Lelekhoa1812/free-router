@@ -19,6 +19,18 @@ describe("classifyUpstream", () => {
     expect(verdict.binding).toBeUndefined();
   });
 
+  it("rotates past a restricted account that answers 400", () => {
+    const verdict = classifyUpstream({ status: 400, providerCode: "organization_restricted" });
+    expect(verdict).toMatchObject({ status: 403, action: "continue", credential: "invalid" });
+    expect(verdict.binding).toBeUndefined();
+    expect(summarizeFailures([verdict], 1).status).toBe(503);
+  });
+
+  it("treats NVIDIA's degraded function as the model being down, not a bad request", () => {
+    const verdict = classifyUpstream({ status: 400, providerCode: "degraded_function" });
+    expect(verdict).toMatchObject({ status: 503, action: "stop_model", binding: "cooldown", overload: true });
+  });
+
   it("stops on a caller fault without disabling the binding", () => {
     const verdict = classifyUpstream({ status: 400, providerCode: "invalid_request_error" });
     expect(verdict).toMatchObject({ action: "stop_model", status: 400 });

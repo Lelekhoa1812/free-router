@@ -38,6 +38,18 @@ function buildMatildaBody(profile: ModelProfile, body: CanonicalChat, outputLimi
   return filtered;
 }
 
+// Gemini 3 refuses a tool-result turn (400) unless the assistant's first tool call carries a thought signature. Most
+// OpenAI clients drop the field, and history written by another model never had one, so Google's documented
+// placeholder is sent in its place (checked live 25 Dec 2026). A signature the caller did return is kept.
+function withGeminiSignatures(messages: any[]) {
+  return messages.map((message) => {
+    const first = message?.role === "assistant" ? message.tool_calls?.[0] : undefined;
+    if (!first || first.extra_content?.google?.thought_signature) return message;
+    const signed = { ...first, extra_content: { ...first.extra_content, google: { ...first.extra_content?.google, thought_signature: "skip_thought_signature_validator" } } };
+    return { ...message, tool_calls: [signed, ...message.tool_calls.slice(1)] };
+  });
+}
+
 export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat) {
   const { store: _store, prompt_cache_key: _affinityHint, ...providerInput } = body;
   const { max_completion_tokens, ...withoutCompletionLimit } = providerInput;
@@ -58,6 +70,7 @@ export function buildProviderChatBody(profile: ModelProfile, body: CanonicalChat
     const { reasoning_effort: _minimal, ...rest } = providerFields;
     return { ...rest, chat_template_kwargs: { enable_thinking: false }, ...(outputLimit === undefined ? {} : { max_tokens: outputLimit }), model: profile.upstream, stream: true };
   }
+  if (profile.provider === "google" && Array.isArray(providerFields.messages)) providerFields.messages = withGeminiSignatures(providerFields.messages as any[]) as typeof providerFields.messages;
   if (profile.provider === "matilda") return buildMatildaBody(profile, body, outputLimit);
   if (profile.provider === "mistral") {
     const messages = providerFields.messages as any[];

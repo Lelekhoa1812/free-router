@@ -78,7 +78,7 @@ function validateGenerated(input:CanonicalChat,content:string,toolCalls:any[]){
   return null;
 }
 function decodeSseEvent(text: string) { const data = parseSseData(text).join("\n"); if (!data || data === "[DONE]") return null; try { return JSON.parse(data); } catch { return null; } }
-async function upstreamErrorCode(response:Response){try{const body=await response.clone().json() as any;const code=body?.error?.code??body?.error?.status??body?.code;return typeof code==="string"||typeof code==="number"?String(code).replace(/[^A-Za-z0-9_.-]/g,"").slice(0,80):""}catch{return ""}}
+async function upstreamErrorCode(response:Response){try{const body=await response.clone().json() as any;if(typeof body?.detail==="string"&&body.detail.includes("DEGRADED function"))return "degraded_function";const code=body?.error?.code??body?.error?.status??body?.code;return typeof code==="string"||typeof code==="number"?String(code).replace(/[^A-Za-z0-9_.-]/g,"").slice(0,80):""}catch{return ""}}
 function verdictFor(status:number|null,reason:string):UpstreamVerdict{return {status,action:"continue",reason};}
 
 function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat;keyId:string;candidates:ModelProfile[];alias:boolean;db:Awaited<ReturnType<typeof getDb>>;promptTokens:number}) {
