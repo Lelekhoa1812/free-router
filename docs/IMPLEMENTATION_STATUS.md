@@ -82,6 +82,8 @@ Also: four retired embedding bindings are `unavailable`; OpenRouter North Mini C
 
 Not verified: NVIDIA image input (its safety screening answered 503), NVIDIA embedding and rerank calls (DEGRADED or timing out that day). Account issues for the owner: five of six Groq organisations are restricted, two Google projects have no free tier, and the TokenHarbor allowance is used up until 30 December.
 
+Production smoke on `free-router-mauve.vercel.app` (deployment `dpl_2tN7ybAmBSexfYqeGbd3RZhNwpFw`): `fr-fast`, `fr-code`, `fr-quality`, `fr-auto`, Qwen4 and Inkling 2 Mini answered; tool continuation passed on Gemini 3.6 Flash, Gemini 3.5 Flash-Lite and `fr-code`. `fr-vision` and embeddings were not smoked.
+
 ## Production moved to a new Vercel account (2026-12-14)
 
 The old project `free-router-olive.vercel.app` began returning 402 `DEPLOYMENT_DISABLED`. Production now runs at `https://free-router-mauve.vercel.app` on the `liam-4657` Vercel project with a fresh MongoDB database `freerouter_prod`, new `STATE_ENCRYPTION_KEY`, `CLIENT_KEY_HASH_SECRET`, admin and cron secrets, and provider keys re-seeded with `scripts/seed-provider-credentials.ts` (91 of 101 probed healthy; Groq and APInex slots were "unknown"). Client keys, logs and admin users from the old database were not carried over, so every client needs a new key. Evidence recorded below this entry that names the old URL was gathered on the old deployment.
