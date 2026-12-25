@@ -53,8 +53,8 @@ The current catalog-ready concrete-model seed set is below. This inventory refle
 | Provider | Catalog-ready concrete models |
 |---|---|
 | Google AI Studio | `gemini-3.1-flash-lite-preview`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash` |
-| NVIDIA NIM | `nvidia/nemotron-3.5-super-vl-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `poolside/laguna-xs-2.1` |
-| OpenRouter | `nvidia/nemotron-3.5-super-vl:free`, `dots-studio/dots-3-note-preview:free`, `cohere/north-mini-code:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` |
+| NVIDIA NIM | `nvidia/nemotron-3.5-super-vl-120b-a12b`, `qwen/qwen4-35b-a3b`, `thinkingmachines/inkling-2-mini`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `poolside/laguna-xs-2.1` |
+| OpenRouter | `nvidia/nemotron-3.5-super-vl:free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` |
 | Mistral AI | `mistral/ministral-8b-2512`, `mistral/ministral-14b-2512` |
 | Matilda (Maincode) | `matilda/matilda` |
 | Groq | `groq/openai/gpt-oss-120b`, `groq/openai/gpt-oss-20b` |

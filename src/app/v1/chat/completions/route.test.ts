@@ -61,7 +61,7 @@ describe("Chat Completions streaming startup",()=>{
 
   it("routes a long prompt past a chain member with a smaller message limit instead of refusing it",async()=>{
     const oldAlias=ALIASES["fr-quality"];
-    ALIASES["fr-quality"]=["nvidia/nvidia/nemotron-3-ultra-550b-a55b","matilda/matilda"];
+    ALIASES["fr-quality"]=["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b","matilda/matilda"];
     mocks.getProviderCredentials.mockReturnValue([{provider:"nvidia",slot:1,secret:"test-secret",fingerprint:"test-fingerprint"}]);
     mocks.upstreamChat.mockResolvedValue(new Response([
       `data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:"stop"}]})}\n\n`,"data: [DONE]\n\n",
@@ -73,13 +73,13 @@ describe("Chat Completions streaming startup",()=>{
       }));
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("FR_OK");
-      expect(mocks.upstreamChat.mock.calls[0][0].id).toBe("nvidia/nvidia/nemotron-3-ultra-550b-a55b");
+      expect(mocks.upstreamChat.mock.calls[0][0].id).toBe("nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b");
     }finally{ALIASES["fr-quality"]=oldAlias;}
   });
 
   it("records a model-wide quota cooldown when every key of a chain member is out of quota",async()=>{
     const oldAlias=ALIASES["fr-code"];
-    ALIASES["fr-code"]=["google/gemini-3.6-flash","nvidia/nvidia/nemotron-3-ultra-550b-a55b"];
+    ALIASES["fr-code"]=["google/gemini-3.6-flash","nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"];
     mocks.getProviderCredentials.mockImplementation((provider:string)=>[{provider,slot:1,secret:"test-secret",fingerprint:`fp-${provider}`}]);
     mocks.reserveQuota.mockImplementation(async({profile}:{profile:ModelProfile})=>profile.provider==="google"?{allowed:false,reason:"request_day",retryAfterMs:3_600_000}:{allowed:true});
     mocks.upstreamChat.mockResolvedValue(new Response([
@@ -102,7 +102,7 @@ describe("Chat Completions streaming startup",()=>{
     const oldAlias=ALIASES["fr-code"];
     const oldIdle=process.env.FREEROUTER_UPSTREAM_IDLE_MS;
     process.env.FREEROUTER_UPSTREAM_IDLE_MS="1000";
-    ALIASES["fr-code"]=["google/gemini-3.6-flash","nvidia/nvidia/nemotron-3-ultra-550b-a55b"];
+    ALIASES["fr-code"]=["google/gemini-3.6-flash","nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"];
     mocks.getProviderCredentials.mockImplementation((provider:string)=>[{provider,slot:1,secret:"test-secret",fingerprint:`fp-${provider}`}]);
     mocks.upstreamChat.mockImplementation(async(profile:ModelProfile)=>profile.provider==="google"
       // Headers arrive, then nothing: a queued or stalled upstream.
@@ -269,6 +269,9 @@ describe("Chat Completions streaming startup",()=>{
   });
 
   it("uses fr-auto low effort as a fast-tier hint without forwarding an unsupported effort field",async()=>{
+    const oldAlias=ALIASES["fr-fast"];
+    ALIASES["fr-fast"]=["nvidia/poolside/laguna-xs-2.1"];
+    try{
     mocks.getProviderCredentials.mockReturnValue([{provider:"nvidia",slot:1,secret:"test-secret",fingerprint:"test-fingerprint"}]);
     mocks.upstreamChat.mockImplementation(async(profile,_credential,body)=>{
       expect(profile.id).toBe("nvidia/poolside/laguna-xs-2.1");
@@ -289,6 +292,7 @@ describe("Chat Completions streaming startup",()=>{
     expect(output).toContain("FR_OK");
     expect(output).toContain("data: [DONE]");
     expect(mocks.upstreamChat).toHaveBeenCalledTimes(1);
+    }finally{ALIASES["fr-fast"]=oldAlias;}
   });
 
   it("routes verified Matilda streamed native tools through the OpenAI contract",async()=>{

@@ -54,10 +54,10 @@ describe("POST /v1/embeddings", () => {
     expect(mocks.upstreamEmbedding).not.toHaveBeenCalled();
   });
 
-  it("requires retrieval mode and fixed dimensions for the matching NVIDIA model", async () => {
-    const missingMode = await POST(request({ model: "nvidia/nvidia/nemotron-3-embed-1b", input: "hello" }));
+  it("requires retrieval mode and in-range dimensions for the matching NVIDIA model", async () => {
+    const missingMode = await POST(request({ model: "nvidia/nvidia/nemotron-3.5-embed-1b", input: "hello" }));
     expect(missingMode.status).toBe(400);
-    const badDimensions = await POST(request({ model: "nvidia/nvidia/nemotron-3-embed-1b", input: "hello", input_type: "query", dimensions: 768 }));
+    const badDimensions = await POST(request({ model: "nvidia/nvidia/nemotron-3.5-embed-1b", input: "hello", input_type: "query", dimensions: 4096 }));
     expect(badDimensions.status).toBe(400);
     expect(mocks.upstreamEmbedding).not.toHaveBeenCalled();
   });

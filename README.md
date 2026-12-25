@@ -93,7 +93,7 @@ Request and response contracts for every route are in [docs/API_CONTRACTS.md](do
 | `fr-vision` | Image understanding | Only models with passed vision probe |
 | `fr-auto` | Automatic | Deterministic fallback by default; Jev classifier opt-in |
 
-Use a generated `sk-fr-` key as the Bearer token. Model aliases include provider-qualified IDs like `google/gemini-3.5-flash`, `nvidia/nvidia/nemotron-3-ultra-550b-a55b`, `openrouter/nvidia/nemotron-3.5-super-vl:free`, `mistral/ministral-8b-2512`, `matilda/matilda`.
+Use a generated `sk-fr-` key as the Bearer token. Model aliases include provider-qualified IDs like `google/gemini-3.5-flash`, `nvidia/qwen/qwen4-35b-a3b`, `openrouter/nvidia/nemotron-3.5-super-vl:free`, `mistral/ministral-8b-2512`, `matilda/matilda`.
 
 Cursor's built-in Auto selector is different from FreeRouter's `fr-auto`; configure a custom model and the `/v1` base URL in Cursor's OpenAI API key settings. Some Cursor features do not support BYOK or custom providers; deployed Cursor acceptance remains a release gate.
 

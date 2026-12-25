@@ -79,7 +79,8 @@ export const EMBEDDING_MODELS: EmbeddingModelProfile[] = [
     inputType: "required",
     maxInputTokens: 10240,
     freeEvidence: "NVIDIA hosted model listing and a real embedding call returned a 2048-dimensional vector with a configured NIM key.",
-    status: "ready",
+    status: "unavailable",
+    reason: "NVIDIA answered 410 on 25 December 2026: end of life 23 November 2026.",
   },
   {
     id: "openrouter/nvidia/nemotron-3.5-embed-1b:free",
@@ -112,7 +113,8 @@ export const EMBEDDING_MODELS: EmbeddingModelProfile[] = [
     inputType: "optional",
     maxInputTokens: 10240,
     freeEvidence: "OpenRouter’s authenticated embeddings catalog reports zero prompt, completion, and request prices; a live call returned a 2048-dimensional vector.",
-    status: "ready",
+    status: "unavailable",
+    reason: "OpenRouter answered 404 on 25 December 2026: no endpoint serves it.",
   },
   {
     id: "nvidia/nvidia/llama-nemotron-embed-vl-1b-v2",
@@ -123,7 +125,8 @@ export const EMBEDDING_MODELS: EmbeddingModelProfile[] = [
     inputType: "required",
     maxInputTokens: 8192,
     freeEvidence: "A real NVIDIA hosted text-embedding call returned a 2048-dimensional vector with input_type=passage; the initial FreeRouter endpoint exposes text only.",
-    status: "ready",
+    status: "unavailable",
+    reason: "NVIDIA answered 410 on 25 December 2026: end of life 16 November 2026.",
   },
   {
     id: "openrouter/nvidia/llama-nemotron-embed-vl-1b-v2:free",
@@ -134,7 +137,8 @@ export const EMBEDDING_MODELS: EmbeddingModelProfile[] = [
     inputType: "optional",
     maxInputTokens: 8192,
     freeEvidence: "OpenRouter’s authenticated embeddings catalog reports zero prices; a real text call returned a 2048-dimensional vector. This endpoint is text-only in FreeRouter v1.",
-    status: "ready",
+    status: "unavailable",
+    reason: "OpenRouter answered 404 on 25 December 2026: no endpoint serves it.",
   },
 ];
 

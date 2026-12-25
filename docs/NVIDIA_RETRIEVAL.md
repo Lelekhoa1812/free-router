@@ -35,6 +35,7 @@ This records the dated live probes behind FreeRouter's rerank, document parsing 
 - **Relevance is the sigmoid of NVIDIA's logit.** It preserves order, and every observed logit maps into (0, 1).
 - **Invalid keys and unentitled models both return 403 on NVIDIA.** The routing layer treats 401, 402, 403, 404 and 410 as binding-level unavailability for that model, and marks the credential invalid only on 401.
 - **The parse upload limit is 4 MiB.** Vercel caps function request bodies near 4.5 MB, below NVIDIA's 100 MiB multipart limit.
+- **Update 25 December 2026:** Bolt stopped answering on all six keys and is now `experimental`, out of `fr-fast`. The next point records the 8 December decision.
 - **Bolt is ready in `fr-fast`.** Every ready text model must belong to an auto-routing alias, and the operator chose `fr-fast`. It is the last candidate so existing candidates are preferred. The production gateway checks for this model are in the run recorded below.
 
 ## Not enabled in this release

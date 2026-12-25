@@ -12,10 +12,9 @@ const models = [
   ['google', 'gemini-3.1-flash-lite'], ['google', 'gemini-3.5-flash'],
   ['google', 'gemini-3.5-flash-lite'], ['google', 'gemini-3.6-flash'],
   ['nvidia', 'z-ai/glm-5.3-flash'],
-  ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
-  ['nvidia', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'], ['nvidia', 'poolside/laguna-xs-2.1'],
-  ['openrouter', 'nvidia/nemotron-3.5-super-vl:free'], ['openrouter', 'dots-studio/dots-3-note-preview:free'],
-  ['openrouter', 'cohere/north-mini-code:free'], ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
+  ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['nvidia', 'qwen/qwen4-35b-a3b'],
+  ['nvidia', 'thinkingmachines/inkling-2-mini'], ['nvidia', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'], ['nvidia', 'poolside/laguna-xs-2.1'],
+  ['openrouter', 'nvidia/nemotron-3.5-super-vl:free'],
   ['openrouter', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
 ];
 const timeout = Number(process.env.SMOKE_MODEL_TIMEOUT_MS || 120000);

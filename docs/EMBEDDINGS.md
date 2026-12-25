@@ -15,12 +15,12 @@ Every row below completed at least one real embedding call. `Default` is the obs
 | `google/gemini-embedding-001` | `gemini-embedding-001` | 3072 default; 768 requested | Not supported | Real API and OpenAI SDK requests returned vectors |
 | `nvidia/nvidia/nemotron-3.5-embed-1b` | `nvidia/nemotron-3.5-embed-1b` | 512 requested; 2048 default | Required: `query` or `passage` | Both retrieval modes passed against NIM |
 | `nvidia/nvidia/nemotron-3.5-embed-8b` | `nvidia/nemotron-3.5-embed-8b` | 4096 default | Required: `query` or `passage` | Real NIM call returned one vector |
-| `nvidia/nvidia/nemotron-3-embed-1b` | `nvidia/nemotron-3-embed-1b` | Fixed 2048 | Required: `query` or `passage` | Real NIM call returned one vector |
-| `nvidia/nvidia/llama-nemotron-embed-vl-1b-v2` | `nvidia/llama-nemotron-embed-vl-1b-v2` | 2048 observed | Required: `query` or `passage` | Real text call passed; image input is not exposed in v1 |
+| `nvidia/nvidia/nemotron-3-embed-1b` | `nvidia/nemotron-3-embed-1b` | Fixed 2048 | Required: `query` or `passage` | Retired: unavailable since 25 December 2026 (NVIDIA 410 end of life; OpenRouter 404) |
+| `nvidia/nvidia/llama-nemotron-embed-vl-1b-v2` | `nvidia/llama-nemotron-embed-vl-1b-v2` | 2048 observed | Required: `query` or `passage` | Retired: unavailable since 25 December 2026 (NVIDIA 410 end of life; OpenRouter 404) |
 | `openrouter/nvidia/nemotron-3.5-embed-1b:free` | `nvidia/nemotron-3.5-embed-1b:free` | 768 requested; 2048 default | Optional: `query` or `passage` | OpenAI TypeScript SDK batch passed; zero-priced listing and request |
 | `openrouter/nvidia/nemotron-3.5-embed-8b:free` | `nvidia/nemotron-3.5-embed-8b:free` | 4096 default; 768 accepted | Optional: `query` or `passage` | Real request returned 4096 dimensions; zero-priced listing |
-| `openrouter/nvidia/nemotron-3-embed-1b:free` | `nvidia/nemotron-3-embed-1b:free` | Fixed 2048 | Optional: `query` or `passage` | Real call passed; 768-dimension override correctly rejected upstream |
-| `openrouter/nvidia/llama-nemotron-embed-vl-1b-v2:free` | `nvidia/llama-nemotron-embed-vl-1b-v2:free` | 2048 observed; 768 accepted | Optional: `query` or `passage` | Real text call passed at zero listed price; image input is not exposed in v1 |
+| `openrouter/nvidia/nemotron-3-embed-1b:free` | `nvidia/nemotron-3-embed-1b:free` | Fixed 2048 | Optional: `query` or `passage` | Retired: unavailable since 25 December 2026 (NVIDIA 410 end of life; OpenRouter 404) |
+| `openrouter/nvidia/llama-nemotron-embed-vl-1b-v2:free` | `nvidia/llama-nemotron-embed-vl-1b-v2:free` | 2048 observed; 768 accepted | Optional: `query` or `passage` | Retired: unavailable since 25 December 2026 (NVIDIA 410 end of life; OpenRouter 404) |
 
 The OpenAI TypeScript SDK's `.embeddings.create` call succeeded directly against Google, NVIDIA Nemotron 3.5 Embed 1B, and OpenRouter Nemotron 3.5 Embed 1B. This verifies provider-side OpenAI SDK compatibility for those requests. The FreeRouter adapter has a separate contract and route test suite; production deployment checks must verify that complete path as well.
 

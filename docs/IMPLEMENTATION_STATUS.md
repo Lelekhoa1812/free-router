@@ -30,7 +30,7 @@ Last reviewed: 9 December 2026.
 | Fish Audio speech and transcription | Implemented and deployed; live smoke passed on 8 December 2026 | `POST /v1/audio/speech` (`fish/s3-pro-free`, `fish/s3-pro`) and `POST /v1/audio/transcriptions` (`fish/transcribe-2-pro`) with the `audio` scope. Six Fish slots are saved in production and report healthy. A live rotation of six speech requests served slots 5, 6, 1, 2, 3, 4; transcription served slot 1, the only funded key at the time. Speech streamed 20 chunks with the first byte in 6 ms. A transcript round trip matched the input. Invalid key returned 401 and an unknown model 404. Not verified: sustained load, paid `fish/s3-pro` on a funded key, and Fish's free-tier fair-use ceilings. The admin Playground has an Audio tab (speech and transcription, admin-session routes under `/api/admin/playground/audio`), and the Endpoints page documents both routes with examples and the audio model inventory. |
 | NVIDIA rerank (`POST /v1/rerank`) | Implemented; direct NVIDIA and route-level live checks passed on 8 December 2026; production gateway smoke pending | Nemotron 3.5 Rerank 8B and 1B on `ai.api.nvidia.com/v1/retrieval`. Live ordering, `top_n`, END trimming and pair-window rejection checked; see [NVIDIA_RETRIEVAL.md](NVIDIA_RETRIEVAL.md). Requires the `rerank` scope |
 | NVIDIA document parsing (`POST /v1/documents/parse`) | Implemented; direct NVIDIA and route-level live checks passed on 8 December 2026; production gateway smoke pending | Nemotron 3.5 Parse on PNG and JPEG pages up to 4 MiB. Live check returned the sample page's CUDA and Compute Capability text with usage. Requires the `documents` scope |
-| NVIDIA Nemotron 3.5 Bolt E4B chat | Ready in `fr-fast` (last candidate); direct NVIDIA probes and the production gateway run (17 of 17) passed on 8 December 2026 | Concrete ID `nvidia/nvidia/nemotron-3.5-bolt-e4b` and the `fr-fast` alias. Default thinking returned visible content with zero reasoning tokens billed. Placing it in `fr-fast` was an explicit decision; it is last so existing candidates are preferred |
+| NVIDIA Nemotron 3.5 Bolt E4B chat | Experimental since 25 December 2026 (no response on any key). Earlier: ready in `fr-fast` (last candidate); direct NVIDIA probes and the production gateway run (17 of 17) passed on 8 December 2026 | Concrete ID `nvidia/nvidia/nemotron-3.5-bolt-e4b` and the `fr-fast` alias. Default thinking returned visible content with zero reasoning tokens billed. Placing it in `fr-fast` was an explicit decision; it is last so existing candidates are preferred |
 | Playground rerank and document parsing modes | Implemented; admin routes live-tested against NVIDIA on 8 December 2026 | `/api/admin/playground/rerank` and `/api/admin/playground/documents`, each with a model list. Same validation, quota and failover as the public routes |
 | API key scope editor | Implemented and unit-tested | Dashboard Edit scopes on active keys; `PATCH /api/admin/keys/{id}` with `action: scopes`, audited. Existing keys gain `rerank` and `documents` this way |
 | APInex provider | Hidden from the dashboard; registered and key-validated; no free model answers without payment | Six keys in `APInex_API_KEY_1..6` validate as healthy through `GET /v1/models` (49 models, 23 `free/`). Every chat-capable `free/` model returned HTTP 402 (a one-time $7 top-up or a subscription per account) on 8 December 2026 and again on 11 December 2026, so all 22 catalog rows are `unavailable` and their capabilities untestable (`unknown`). Hidden from the dashboard by default since 11 December 2026. See [APINEX.md](APINEX.md). Not verified: any successful free answer; Requesty is out of scope until fresh keys are supplied. |
@@ -63,6 +63,24 @@ Last reviewed: 9 December 2026.
 | Python SDK compatibility | Not implemented | Add pinned Python SDK runner and test matrix |
 | Real quota/concurrency/fault suite | Local Redis integration | Quota ledger and route tests run against mocked Redis; `pnpm test:quota:redis` runs concurrent reserve/settle through an Upstash-compatible HTTP fixture over a real Redis, includes two independent worker processes sharing one window, and uses a Redis 7.2.5 service container in CI. Multi-instance deployment races, eviction, epoch-loss, isolated Mongo concurrency and fault-injection gates remain |
 | Live capability certification | Initial probe snapshot only | Re-run bounded current probes; no capability should be considered newly certified from this table |
+
+## NVIDIA NIM refresh and alias re-probe (2026-12-25)
+
+Probed live with `scripts/nvidia-nim-probe.mjs` (text, tool call with continuation, strict JSON Schema, image reading, six executed coding tasks, context recall). Single runs, so treat small score gaps as noise.
+
+| Model | Coding | Context recall | Result |
+| --- | --- | --- | --- |
+| `nvidia/qwen/qwen4-35b-a3b` (new) | 6/6, median 58 s | ~930k | ready: `fr-code`, `fr-quality` |
+| `nvidia/thinkingmachines/inkling-2-mini` (new) | 5/6 | ~571k | ready: `fr-code`, `fr-quality` |
+| `nvidia/z-ai/glm-5.3-flash` | 4/6 | ~619k | experimental until a deployed stream is verified |
+| `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` | 4/6 | ~242k | ready |
+| `nvidia/poolside/laguna-xs-2.1` | 2/6 | ~242k (limit 262,144) | ready, last in `fr-code` |
+| `nvidia/nvidia/nemotron-3-ultra-550b-a55b` (and OpenRouter `:free`) | not run | not run | 404 on every key: experimental, out of aliases |
+| `nvidia/nvidia/nemotron-3.5-bolt-e4b`, Kimi K3.1 Pro, MiniMax M3.1 Flash, Step 5 Preview, Inkling 2 Small | not run | not run | listed, no response in 90 to 120 s: experimental |
+
+Also: four retired embedding bindings are `unavailable`; OpenRouter North Mini Code and Dots 3 are gone; the gateway now signs Gemini tool history (verified directly against Google), fails over past NVIDIA "DEGRADED function" 400s and past Groq `organization_restricted` 400s.
+
+Not verified: NVIDIA image input (its safety screening answered 503), NVIDIA embedding and rerank calls (DEGRADED or timing out that day). Account issues for the owner: five of six Groq organisations are restricted, two Google projects have no free tier, and the TokenHarbor allowance is used up until 30 December.
 
 ## Production moved to a new Vercel account (2026-12-14)
 
