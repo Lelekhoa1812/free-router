@@ -116,21 +116,24 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
         let dispatched=0;
         let semanticDelivered=false;
         let finalStatus="pending";
+        // Bookkeeping runs in order behind the reply. Awaited in line, it held the first token back by about ten database
+        // trips, 3 to 5 seconds on every request (measured from Codoptic, 26 Dec 2026). It finishes before the stream closes.
+        let bookkeeping:Promise<unknown>=Promise.resolve();
+        const later=(write:()=>Promise<unknown>)=>{bookkeeping=bookkeeping.then(write).catch(()=>undefined)};
         try {
-          await db.collection("requests").updateOne({requestId:rid},{$setOnInsert:{requestId:rid,keyId,requestedModel:input.model,status:"admitted",createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000),alias}}, {upsert:true});
+          later(()=>db.collection("requests").updateOne({requestId:rid},{$setOnInsert:{requestId:rid,keyId,requestedModel:input.model,status:"admitted",createdAt:new Date(),expiresAt:new Date(Date.now()+7*86400000),alias}}, {upsert:true}));
           for(const profile of candidates){
             const triedFrom=failures.length;
             if(dispatched>=MAX_UPSTREAM_ATTEMPTS||aborter.signal.aborted)break;
-            if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
-            const credentials=await getProviderCredentials(profile.provider);
-            if(!credentials.length)continue;
-            
-            // Bulk fetch credential health and model bindings - eliminates N+1 queries
-            const fingerprints = credentials.map(c => c.fingerprint);
-            const [healthRows, bindingRows] = await Promise.all([
-              db.collection<any>("credential_health").find({provider: profile.provider, fingerprint: {$in: fingerprints}}).toArray(),
-              db.collection<any>("model_bindings").find({provider: profile.provider, model: profile.upstream, fingerprint: {$in: fingerprints}}).toArray()
+            // One trip for everything the choice of credential needs.
+            const [cooling, credentials, healthRows, bindingRows] = await Promise.all([
+              isPersistedModelCoolingDown(db,profile.provider,profile.upstream),
+              getProviderCredentials(profile.provider),
+              db.collection<any>("credential_health").find({provider: profile.provider}).toArray(),
+              db.collection<any>("model_bindings").find({provider: profile.provider, model: profile.upstream}).toArray()
             ]);
+            if(cooling){failures.push(verdictFor(503,"503:model_overload_cooldown"));continue;}
+            if(!credentials.length)continue;
             const healthMap = new Map(healthRows.map(h => [h.fingerprint, h]));
             const bindingMap = new Map(bindingRows.map(b => [b.fingerprint, b]));
             
@@ -144,9 +147,11 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
             // Hoist request body building outside credential loop
             const baseBody = providerRequestBody(profile, input, alias);
             
+            const triedProfileFrom=dispatched;
             for(const credential of ordered){
               if(dispatched>=MAX_UPSTREAM_ATTEMPTS||aborter.signal.aborted)break;
-              if(await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));break;}
+              // Checked just above for the first attempt; a failed attempt may have opened the breaker since.
+              if(dispatched>triedProfileFrom&&await isPersistedModelCoolingDown(db,profile.provider,profile.upstream)){failures.push(verdictFor(503,"503:model_overload_cooldown"));break;}
               const lease=`${rid}:${profile.id}:${credential.slot}`;
               const scopes=["global",`client:${keyId}`,`provider:${profile.provider}:account:${credential.slot}`,`binding:${profile.id}:${credential.slot}`];
               let attemptIndex = dispatched;
@@ -163,7 +168,8 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 activeQuota=quota.reservation;attemptUsage=undefined;attemptContent="";attemptTools=undefined;attemptOutcome="failed";
                 dispatched++;
                 attemptIndex = dispatched - 1;
-                await db.collection<any>("requests").updateOne({requestId:rid},{$push:{attempts:{model:profile.id,provider:profile.provider,credentialSlot:credential.slot,status:"dispatched",startedAt:new Date()}},$set:{status:"connecting",model:profile.id,provider:profile.provider,credentialSlot:credential.slot}} as any);
+                const slot=credential.slot,dispatchedAt=new Date();
+                later(()=>db.collection<any>("requests").updateOne({requestId:rid},{$push:{attempts:{model:profile.id,provider:profile.provider,credentialSlot:slot,status:"dispatched",startedAt:dispatchedAt}},$set:{status:"connecting",model:profile.id,provider:profile.provider,credentialSlot:slot}} as any));
                 const body = baseBody;
                 const requestStartedAt=new Date();
                 const upstream=await upstreamChat(profile,credential,body,aborter.signal);
@@ -171,17 +177,18 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                   const verdict=classifyUpstream({status:upstream.status,providerCode:await upstreamErrorCode(upstream),retryAfter:await upstreamRetryAfter(upstream)});
                   attemptOutcome="pre_dispatch";
                   failures.push(verdict);
-                  await db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:verdict.reason}});
+                  later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:verdict.reason}}));
                   await releaseAdmission(scopes,lease);activeScopes=undefined;activeLease=undefined;
                   await applyVerdict(db,verdict,{provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint});
                   if(verdict.overload)await recordModelOverload(db,profile.provider,profile.upstream);
                   if(verdict.action!=="continue")break;
                   continue;
                 }
-                await db.collection("credential_health").updateOne({provider:profile.provider,fingerprint:credential.fingerprint},{$set:{authStatus:"healthy",lastSuccessAt:new Date(),lastSuccessModel:profile.upstream}},{upsert:true});
-                await db.collection("model_bindings").updateOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint},{$set:{status:"healthy",lastSuccessAt:new Date()},$unset:{cooldownUntil:"",reason:""}},{upsert:true});
-                await clearModelOverload(db,profile.provider,profile.upstream,requestStartedAt);
-                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"streaming",[`attempts.${attemptIndex}.status`]:"streaming",[`attempts.${attemptIndex}.headersAt`]:new Date()}});
+                const headersAt=new Date();
+                later(()=>db.collection("credential_health").updateOne({provider:profile.provider,fingerprint:credential.fingerprint},{$set:{authStatus:"healthy",lastSuccessAt:new Date(),lastSuccessModel:profile.upstream}},{upsert:true}));
+                later(()=>db.collection("model_bindings").updateOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint},{$set:{status:"healthy",lastSuccessAt:new Date()},$unset:{cooldownUntil:"",reason:""}},{upsert:true}));
+                later(()=>clearModelOverload(db,profile.provider,profile.upstream,requestStartedAt));
+                later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{status:"streaming",[`attempts.${attemptIndex}.status`]:"streaming",[`attempts.${attemptIndex}.headersAt`]:headersAt}}));
                 activeReader=upstream.body.getReader();
                 const decoder=new TextDecoder();let buffer="",doneSent=false,semantic=false,roleSent=false,bufferedBytes=0,sawToolCall=false;
                 const toolIndex=new Map<string,number>(),toolCallId=new Map<string,string>(),toolIds=new Map<number,Set<string>>(),finished=new Set<number>();
@@ -232,13 +239,13 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 if(invalid){
                   attemptOutcome="failed";
                   failures.push(verdictFor(200,invalid));await db.collection("model_bindings").updateOne({provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint},{$set:{schemaStatus:"failed",schemaFailure:invalid,checkedAt:new Date()}},{upsert:true});
-                  await db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"invalid_output",[`attempts.${attemptIndex}.failure`]:invalid}});
+                  later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"invalid_output",[`attempts.${attemptIndex}.failure`]:invalid}}));
                   await releaseAdmission(scopes,lease);activeScopes=undefined;activeLease=undefined;continue;
                 }
                 if(!doneSent||!semantic){
                   attemptOutcome="failed";
                   const reason=!doneSent?"incomplete_upstream_stream":"empty_upstream_output";failures.push(verdictFor(null,reason));
-                  await db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:reason}});
+                  later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:reason}}));
                   await releaseAdmission(scopes,lease);activeScopes=undefined;activeLease=undefined;
                   if(semanticDelivered){failFrame("Upstream stream ended before completion","incomplete_upstream_stream");finalStatus="failed";break;}
                   continue;
@@ -247,7 +254,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 if(!terminalFinish&&semanticDelivered)write(`data: ${JSON.stringify({id:`chatcmpl-${rid}`,object:"chat.completion.chunk",created:Math.floor(Date.now()/1000),model:profile.id,choices:[{index:0,delta:{},finish_reason:sawToolCall?"tool_calls":"stop"}]})}\n\n`);
                 write("data: [DONE]\n\n");
                 attemptOutcome="completed";
-                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"completed",resolvedModel:profile.id,completedAt:new Date(),tokens:tokenCounts(attemptUsage)??null,[`attempts.${attemptIndex}.status`]:"completed"}});
+                later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{status:"completed",resolvedModel:profile.id,completedAt:new Date(),tokens:tokenCounts(attemptUsage)??null,[`attempts.${attemptIndex}.status`]:"completed"}}));
                 finalStatus="completed";break;
               }catch(error){
                 attemptOutcome=aborter.signal.aborted?"cancelled":"failed";
@@ -256,7 +263,7 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                 const reason=error instanceof Error?error.message:"upstream_error";failures.push(verdictFor(null,reason));
                 if(reason==="upstream_stream_idle")await recordModelOverload(db,profile.provider,profile.upstream).catch(()=>undefined);
                 if(semanticDelivered){failFrame("Upstream stream failed",reason==="upstream_protocol_error"?reason:"upstream_stream_error");finalStatus="failed";break;}
-                await db.collection("requests").updateOne({requestId:rid},{$set:{status:"retrying",[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:reason}}).catch(()=>undefined);
+                later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{status:"retrying",[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:reason}}));
               }finally{
                 if(activeReader){await activeReader.cancel().catch(()=>undefined);activeReader=undefined;}
                 if(activeQuota){const usage=attemptUsage||attemptContent||attemptTools?.length?resolveUsage(attemptUsage,promptTokens,attemptContent,attemptTools):undefined;await settleQuota(activeQuota,{outcome:attemptOutcome,usage}).catch(()=>undefined);activeQuota=undefined;}
@@ -271,12 +278,12 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
             const summary=quota?{status:429,message:"Gateway quota is exhausted",code:"quota_exhausted"}:summarizeFailures(failures,dispatched);
             failFrame(quota?"Gateway quota is exhausted":summary.status===429?"Upstream quota is temporarily exhausted":"No eligible upstream produced a complete response",summary.code);
           }
-          await db.collection("requests").updateOne({requestId:rid},{$set:{status:finalStatus,completedAt:new Date(),failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:dispatched}}).catch(()=>undefined);
+          later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{status:finalStatus,completedAt:new Date(),failureStatuses:failures.map(f=>f.reason),dispatchedAttempts:dispatched}}));
         }catch(error){
           const reason=error instanceof Error?error.message:"gateway_stream_error";
           if(!aborter.signal.aborted)failFrame("Gateway could not complete the request",reason==="gateway_deadline"?"gateway_timeout":"gateway_stream_error");
-          await db.collection("requests").updateOne({requestId:rid},{$set:{status:"failed",completedAt:new Date(),failureStatuses:[reason],dispatchedAttempts:dispatched}}).catch(()=>undefined);
-        }finally{close();}
+          later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{status:"failed",completedAt:new Date(),failureStatuses:[reason],dispatchedAttempts:dispatched}}));
+        }finally{await bookkeeping;close();}
       })();
     },
     async cancel(){cancelled=true;aborter.abort(new Error("client_disconnected"));if(heartbeat)clearInterval(heartbeat);if(deadline)clearTimeout(deadline);request.signal.removeEventListener("abort",onRequestAbort);await activeReader?.cancel().catch(()=>undefined);if(activeQuota){const usage=attemptUsage||attemptContent||attemptTools?.length?resolveUsage(attemptUsage,promptTokens,attemptContent,attemptTools):undefined;await settleQuota(activeQuota,{outcome:"cancelled",usage}).catch(()=>undefined);activeQuota=undefined;}if(activeScopes&&activeLease)await releaseAdmission(activeScopes,activeLease).catch(()=>undefined);},

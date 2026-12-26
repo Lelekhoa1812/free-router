@@ -118,54 +118,9 @@ async function acquireLease(key: string, lease: string, limit: number, now: numb
   return Boolean(doc?.leases?.some(l => l.id === lease));
 }
 
-/**
- * Batch acquire multiple leases in a single bulkWrite operation.
- * Returns an array of booleans indicating which leases were acquired.
- * If any lease fails, previously acquired leases are released.
- */
+/** Takes every lease at once; each update returns its document, so one trip both takes the lease and says whether it was taken. */
 async function acquireLeasesBatch(leaseKeys: string[], lease: string, limits: number[], now: number): Promise<boolean[]> {
-  const c = await coordination();
-  const live = { $filter: { input: { $ifNull: ["$leases", []] }, cond: { $gt: ["$$this.exp", now] } } };
-  
-  // Build bulk operations - each lease acquisition is an updateOne with pipeline
-  const operations = leaseKeys.map((key, index) => ({
-    updateOne: {
-      filter: { _id: key },
-      update: [
-        { $set: { leases: live } },
-        { $set: {
-          leases: { 
-            $cond: [{ $lt: [{ $size: "$leases" }, limits[index]] }, 
-              { $concatArrays: ["$leases", [{ $literal: { id: lease, exp: now + LEASE_MS } }]] }, 
-              "$leases"] 
-          },
-          expiresAt: new Date(now + LEASE_MS + 30_000),
-        } },
-      ],
-      upsert: true,
-    }
-  }));
-  
-  try {
-    const result = await c.bulkWrite(operations, { ordered: false });
-    // We need to check which leases were actually acquired
-    // Since bulkWrite doesn't return individual document results for updateOne with pipeline,
-    // we need to fetch the documents to verify
-    const docs = await c.find({ _id: { $in: leaseKeys } }).toArray();
-    const docMap = new Map(docs.map(d => [d._id, d]));
-    
-    return leaseKeys.map(key => {
-      const doc = docMap.get(key);
-      return Boolean(doc?.leases?.some(l => l.id === lease));
-    });
-  } catch (error) {
-    // If bulkWrite fails, try individual upserts as fallback
-    const results: boolean[] = [];
-    for (let i = 0; i < leaseKeys.length; i++) {
-      results.push(await acquireLease(leaseKeys[i], lease, limits[i], now));
-    }
-    return results;
-  }
+  return Promise.all(leaseKeys.map((key, index) => acquireLease(key, lease, limits[index], now)));
 }
 
 /**
@@ -177,7 +132,6 @@ export async function checkAdmission(scopes: string[], leaseId: string, limits: 
   const leaseKeys = coordinationKeys(scopes);
   const { rate, concurrency } = admissionLimits(scopes, limits);
   
-  // Batch acquire all leases in a single bulkWrite operation
   const acquired = await acquireLeasesBatch(leaseKeys, leaseId, concurrency, now);
   const held = leaseKeys.filter((_, index) => acquired[index]);
   

@@ -59,6 +59,25 @@ describe("Chat Completions streaming startup",()=>{
     expect(mocks.upstreamChat.mock.calls[0][2].reasoning_effort).toBe(effort);
   });
 
+  it("sends the reply without waiting for bookkeeping, keeps the writes in order, and finishes them before the stream ends",async()=>{
+    const writes:string[]=[];let release=()=>{};const slow=new Promise<void>(resolve=>{release=resolve});
+    const collection={
+      findOne:vi.fn().mockResolvedValue(null),find:vi.fn().mockReturnValue({toArray:vi.fn().mockResolvedValue([])}),deleteOne:vi.fn().mockResolvedValue({}),
+      updateOne:vi.fn(async(_filter:any,update:any)=>{await slow;const status=update.$set?.status??update.$setOnInsert?.status;if(status)writes.push(status);return {};}),
+    };
+    mocks.getDb.mockResolvedValue({collection:vi.fn(()=>collection)});
+    mocks.getProviderCredentials.mockReturnValue([{provider:"nvidia",slot:1,secret:"test-secret",fingerprint:"test-fingerprint"}]);
+    mocks.upstreamChat.mockResolvedValue(new Response([`data: ${JSON.stringify({choices:[{index:0,delta:{content:"FR_OK"},finish_reason:"stop"}]})}\n\n`,"data: [DONE]\n\n"].join(""),{status:200,headers:{"content-type":"text/event-stream"}}));
+    const response=await POST(new Request("https://freerouter.test/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({model:"nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",messages:[{role:"user",content:"hi"}],stream:true})}));
+    const reader=response.body!.getReader();let text="";
+    while(!text.includes("[DONE]")){const {value,done}=await reader.read();if(done)break;text+=new TextDecoder().decode(value);}
+    expect(text).toContain("FR_OK");
+    expect(writes).toEqual([]);
+    release();
+    while(!(await reader.read()).done);
+    expect(writes).toEqual(["admitted","connecting","healthy","streaming","completed","completed"]);
+  });
+
   it("routes a long prompt past a chain member with a smaller message limit instead of refusing it",async()=>{
     const oldAlias=ALIASES["fr-quality"];
     ALIASES["fr-quality"]=["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b","matilda/matilda"];

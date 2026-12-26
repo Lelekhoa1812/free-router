@@ -16,6 +16,7 @@ export async function authenticateClient(request: Request, scope: string | strin
   const requiredScopes = Array.isArray(scope) ? scope : [scope];
   if (!requiredScopes.some((required) => record.scopes.includes(required))) return { error: "insufficient_scope" as const };
   if (model && record.models && !record.models.includes("*") && !record.models.includes(model)) return { error: "model_forbidden" as const };
-  await db.collection("client_keys").updateOne({ _id: record._id }, { $set: { lastUsedAt: new Date() } });
+  // Not awaited: the caller should not wait a database trip for a "last used" date.
+  void Promise.resolve(db.collection("client_keys").updateOne({ _id: record._id }, { $set: { lastUsedAt: new Date() } })).catch(() => undefined);
   return { key: record };
 }
