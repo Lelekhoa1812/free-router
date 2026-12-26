@@ -179,6 +179,8 @@ function streamChatResponse(args:{request:Request;rid:string;input:CanonicalChat
                   failures.push(verdict);
                   later(()=>db.collection("requests").updateOne({requestId:rid},{$set:{[`attempts.${attemptIndex}.status`]:"failed",[`attempts.${attemptIndex}.failure`]:verdict.reason}}));
                   await releaseAdmission(scopes,lease);activeScopes=undefined;activeLease=undefined;
+                  // An earlier attempt's queued "healthy" must not land after this verdict and hide it.
+                  await bookkeeping;
                   await applyVerdict(db,verdict,{provider:profile.provider,model:profile.upstream,fingerprint:credential.fingerprint});
                   if(verdict.overload)await recordModelOverload(db,profile.provider,profile.upstream);
                   if(verdict.action!=="continue")break;

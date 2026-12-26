@@ -120,7 +120,15 @@ async function acquireLease(key: string, lease: string, limit: number, now: numb
 
 /** Takes every lease at once; each update returns its document, so one trip both takes the lease and says whether it was taken. */
 async function acquireLeasesBatch(leaseKeys: string[], lease: string, limits: number[], now: number): Promise<boolean[]> {
-  return Promise.all(leaseKeys.map((key, index) => acquireLease(key, lease, limits[index], now)));
+  const results = await Promise.allSettled(leaseKeys.map((key, index) => acquireLease(key, lease, limits[index], now)));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) {
+    // The caller never learns which leases were taken, so they are given back here; left held, one would block its account until it expires (330 s).
+    // A write that failed on our side may still have reached the database, so every key is cleared.
+    await dropLeases(leaseKeys, lease).catch(() => undefined);
+    throw failed.reason;
+  }
+  return results.map((result) => result.status === "fulfilled" && result.value);
 }
 
 /**
