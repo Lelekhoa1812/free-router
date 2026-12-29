@@ -7,6 +7,7 @@ Last reviewed: 9 December 2026.
 | Area | Status | Evidence / remaining gate |
 |---|---|---|
 | Next.js application, TypeScript, Vercel Node routes | Implemented | `src/app`, `vercel.json`, build check |
+| Cloudflare Tunnel public address for the Mac process | Implemented locally; Workers Free hosting is not used | `scripts/remote/*` publishes a workers.dev URL through a named tunnel and forwarding Worker. The Next.js app stays on loopback. The address works only while this Mac is running `pnpm remote:start`. |
 | MongoDB only durable store | Implemented foundation | Mongo client pool and indexes exist; storage budget accounting and recovery remain |
 | Atomic minute admission and expiring concurrency leases | Implemented foundation, on MongoDB since 12 December 2026 | Admission covers global/client/provider/model scopes; the quota ledger adds request/token windows and settlements. A durable reservation journal remains |
 | Quota-aware routing and admin visibility | Implemented foundation, observe by default | `src/lib/quota/*`; atomic reserve/settle for Chat and Playground, provider group/model scopes, per-minute and provider-local-day windows, `quota_exhausted` errors, and a read-only **Quota** dashboard. Unit tests cover config, DST resets, estimates, settlement, routing integration, and admin projection. Provider quota discovery, real Redis fault tests, and operator configuration UI remain |

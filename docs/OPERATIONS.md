@@ -1,6 +1,6 @@
 # FreeRouter operations guide
 
-Last reviewed: 13 November 2026. Provider catalogs, access, free quotas, and deployed behavior change. Re-run the documented checks before enabling a model or claiming compatibility.
+Last reviewed: 28 December 2026. Provider catalogs, access, free quotas, and deployed behavior change. Re-run the documented checks before enabling a model or claiming compatibility.
 
 ## Service layout
 
@@ -131,6 +131,24 @@ The production alias `https://free-router-olive.vercel.app` is serving commit `2
 - Both failing Gemini routes returned HTTP 503 across three credential attempts. Direct Google AI Studio probes returned `UNAVAILABLE` with an explicit temporary high-demand message. Production request history also contains successful calls for both models. Treat this as a temporary shared-capacity incident and allow the model cooldown to expire before retesting; do not mark either model permanently unavailable on this evidence alone.
 
 The deployed smoke suite exited nonzero because of those two upstream 503s. These checks do not replace Cursor acceptance, multi-key quota/concurrency testing, the full provider capability matrix, or the remaining release gates below.
+
+## Cloudflare Tunnel on this Mac
+
+Workers Free cannot host this Next.js app: the free plan allows 10 ms of CPU per request, and FreeRouter needs Node.js, MongoDB, SMTP, and long streaming responses. The supported Cloudflare path is the same pattern Codoptic uses: a named tunnel, a loopback gateway, and a forwarding Worker at a fixed `workers.dev` address.
+
+The public address is reachable only while this Mac is awake, online, and running `pnpm remote:start`. Dashboard login and `/v1` client keys still apply. The gateway listens on `127.0.0.1:3300` and accepts a request only when `x-forwarded-host` matches the workers.dev host. Next.js itself listens on `127.0.0.1:3301`. Vercel production can stay in place; the tunnel is a second public address for the local process.
+
+```sh
+pnpm build
+pnpm remote:setup
+pnpm remote:start
+```
+
+`remote:setup` reads `FREEROUTER_CLOUDFLARE_API_TOKEN` and `FREEROUTER_CLOUDFLARE_ACCOUNT_ID`. If those are unset, it reuses `CODOPTIC_CLOUDFLARE_API_TOKEN` and `CODOPTIC_CLOUDFLARE_ACCOUNT_ID` from the local Codoptic env file. It stores the tunnel record in `~/.freerouter/remote/secrets.json` and never prints the token. `cloudflared` must be installed (`brew install cloudflared`). Stop the local address with `pnpm remote:stop`.
+
+`remote:start` loads `.env`, then overlays `.env.production.local`, so the tunnel process uses the same MongoDB database and client-key hash secret as a production `next start`. Loading only `.env` points the tunnel at `freerouter_local`, which has no client keys.
+
+Workers Free still applies to the forwarding Worker: 100,000 requests a day, 10 ms CPU, and 50 subrequests. Waiting on the Mac does not count as CPU time, and HTTP duration has no hard cap while the client stays connected. Daily maintenance still needs a caller with `CRON_SECRET`; the Vercel cron does not run against the tunnel address.
 
 ## Vercel deployment and rollback
 

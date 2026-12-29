@@ -20,6 +20,9 @@
     "smoke:matilda": "node scripts/matilda-probe.mjs",
     "smoke:mistral": "node scripts/mistral-gateway-smoke.mjs",
     "smoke:tokenharbor": "node scripts/tokenharbor-gateway-smoke.mjs",
+    "remote:setup": "node scripts/remote/setup-cloudflare.mjs",
+    "remote:start": "node scripts/remote/start.mjs",
+    "remote:stop": "node scripts/remote/stop.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {
