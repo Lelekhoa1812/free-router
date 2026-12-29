@@ -28,6 +28,9 @@ function MermaidDiagram({ source }: { source: string }) {
           lineColor: "#779486",
           secondaryColor: "#17202a",
           tertiaryColor: "#1c252b",
+          clusterBkg: "#10171a",
+          clusterBorder: "#35504a",
+          edgeLabelBackground: "#10171a",
           fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
         },
       });

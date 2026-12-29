@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, RefreshCw, X } from "lucide-react";
+import { Activity, FilterX, RefreshCw, RotateCw } from "lucide-react";
 import { ProviderMark } from "@/components/provider-mark";
+import { IconButton } from "@/components/ui";
 import type { UsageCounts, UsageModelRow, UsageRange, UsageSummary } from "@/lib/usage/summary";
 
 type Field = "read" | "write" | "cacheRead" | "cacheWrite";
@@ -17,6 +18,7 @@ interface RequestRow {
   status?: string;
   createdAt?: string;
   durationMs?: number;
+  latencyMs?: number;
   tokens?: Record<Field, number | null> | null;
 }
 
@@ -194,15 +196,11 @@ export function RequestsPanel({ providerLabels = {}, refreshKey = 0 }: { provide
           </select>
         </label>
         {scoped && (
-          <button type="button" className="text-button requests-clear" onClick={clearFilters}>
-            <X size={13} /> Clear filters
-          </button>
+          <IconButton label="Clear filters" className="requests-clear" icon={FilterX} onClick={clearFilters} />
         )}
         <div className="requests-status">
           <span aria-live="polite">{loading ? "Updating…" : updatedAt ? `Updated ${updatedAt}` : ""}</span>
-          <button type="button" className="icon-button" aria-label="Refresh request data" title="Refresh" onClick={() => setTick((value) => value + 1)} disabled={loading}>
-            <RefreshCw size={14} className={loading ? "requests-spin" : undefined} />
-          </button>
+          <IconButton label="Refresh request data" tip="left" icon={RefreshCw} iconClassName={loading ? "requests-spin" : undefined} disabled={loading} onClick={() => setTick((value) => value + 1)} />
         </div>
       </section>
 
@@ -210,7 +208,7 @@ export function RequestsPanel({ providerLabels = {}, refreshKey = 0 }: { provide
         <div className="warning-banner">
           <Activity size={16} />
           <span>{usage ? "Could not refresh. Showing the last successful data." : "Request data could not be loaded."}</span>
-          <button type="button" className="text-button" onClick={() => setTick((value) => value + 1)}>Try again</button>
+          <IconButton label="Try again" tip="left" icon={RotateCw} onClick={() => setTick((value) => value + 1)} />
         </div>
       )}
 
@@ -281,11 +279,11 @@ export function RequestsPanel({ providerLabels = {}, refreshKey = 0 }: { provide
                   domain={[Date.parse(usage.since), Date.parse(usage.generatedAt)]}
                   ticks={Array.from({ length: 5 }, (_, index) => Date.parse(usage.since) + ((Date.parse(usage.generatedAt) - Date.parse(usage.since)) * index) / 4)}
                   tickFormatter={(value: number) => new Date(value).toLocaleString([], range === "24h" ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                  tick={{ fill: "#7d8890", fontSize: 10 }}
+                  tick={{ fill: "#7d8890", fontSize: 11 }}
                   tickLine={false}
                   axisLine={false}
                 />
-                <YAxis width={48} tickFormatter={(value: number) => compactCount(value)} tick={{ fill: "#7d8890", fontSize: 10 }} tickLine={false} axisLine={false} />
+                <YAxis width={48} tickFormatter={(value: number) => compactCount(value)} tick={{ fill: "#7d8890", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip cursor={{ stroke: "#3a464f" }} content={(props: { active?: boolean; label?: unknown }) => <LedgerTooltip active={props.active} label={props.label} points={chartPoints} hidden={hidden} />} />
                 {FIELDS.map((field) => (
                   <Area
@@ -385,7 +383,7 @@ export function RequestsPanel({ providerLabels = {}, refreshKey = 0 }: { provide
                   <td>{row.provider ? providerLabels[row.provider] ?? row.provider : "—"}</td>
                   <td><Badge value={row.status ?? "unknown"} /></td>
                   <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
-                  <td className="num">{row.durationMs ? `${row.durationMs.toLocaleString()} ms` : "—"}</td>
+                  <td className="num">{(row.durationMs ?? row.latencyMs) ? `${(row.durationMs ?? row.latencyMs)!.toLocaleString()} ms` : "—"}</td>
                   {FIELDS.map((field) => <td key={field.id} className="num">{tokenCell(row.tokens?.[field.id] ?? null)}</td>)}
                 </tr>
               ))}

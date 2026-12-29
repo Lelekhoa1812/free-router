@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Search } from "lucide-react";
 import { ProviderMark } from "@/components/provider-mark";
+import { CapabilityMark, CopyButton } from "@/components/ui";
 import { STORAGE_KEYS, parseStringArray } from "@/lib/ui-state";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { formatTokenCount, groupByProvider, viewModels, type ContextBand, type ModelSortKey, type ModelTask, type RegistryModel } from "@/lib/models/registry-view";
@@ -87,7 +88,7 @@ export function ModelsPanel({ models, providerLabels = {} }: { models: RegistryM
         <div className="filter-row" role="group" aria-label="Provider">
           {providerOptions.map((provider) => (
             <button key={provider} type="button" className={`filter-chip ${providers.includes(provider) ? "active" : ""}`} aria-pressed={providers.includes(provider)} onClick={() => toggle(providers, provider, setProviders)}>
-              <span className="capitalize">{provider}</span> <small>{models.filter((model) => model.provider === provider).length}</small>
+              <span>{providerLabels[provider] ?? provider}</span> <small>{models.filter((model) => model.provider === provider).length}</small>
             </button>
           ))}
         </div>
@@ -139,14 +140,14 @@ export function ModelsPanel({ models, providerLabels = {} }: { models: RegistryM
                   </tr>
                   {open && group.models.map((model) => (
                     <tr key={model.id}>
-                      <td><b>{model.label}</b><small className="table-sub mono">{model.id}</small></td>
-                      <td><span className="capitalize">{model.provider}</span></td>
+                      <td><div className="model-name"><div><b>{model.label}</b><small className="table-sub mono">{model.id}</small></div><CopyButton value={model.id} label={`Copy ${model.id}`} size={13} tip="left" /></div></td>
+                      <td>{providerLabels[model.provider] ?? model.provider}</td>
                       <td>{formatTokenCount(model.context)}</td>
                       <td>{formatTokenCount(model.maxOutput)}</td>
-                      <td><Badge value={model.text} /></td>
-                      <td><Badge value={model.tools} /></td>
-                      <td><Badge value={model.schema} /></td>
-                      <td><Badge value={model.vision} /></td>
+                      <td><CapabilityMark value={model.text} name="Text" /></td>
+                      <td><CapabilityMark value={model.tools} name="Tools" /></td>
+                      <td><CapabilityMark value={model.schema} name="Schema" /></td>
+                      <td><CapabilityMark value={model.vision} name="Vision" /></td>
                       <td><Badge value={model.status} /></td>
                     </tr>
                   ))}

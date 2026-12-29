@@ -52,14 +52,14 @@
 .settings-card-heading p {
   margin: 0;
   color: #7f8c93;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
 .settings-card .settings-description,
 .settings-card .settings-note {
   max-width: 860px;
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.6;
 }
 
@@ -72,7 +72,7 @@
 
 .settings-card .settings-aliases code {
   padding: 6px 8px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .settings-card .settings-aliases .icon-button {
@@ -104,7 +104,7 @@
   min-height: 32px;
   padding: 6px 11px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.2;
   font-weight: 650;
   letter-spacing: 0;
@@ -159,7 +159,7 @@
 .settings-card .jev-footnote {
   margin: 10px 0 0;
   color: #839097;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
 }
 

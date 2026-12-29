@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, Eye, EyeOff, KeyRound, Plus, Radio, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, CheckCheck, Eye, EyeOff, KeyRound, Pause, Play, Plus, Radio, RefreshCw, SquareDashed, Trash2, X } from "lucide-react";
 import { ProviderMark } from "@/components/provider-mark";
+import { IconButton, useEscape } from "@/components/ui";
 
 type DuplicateSlotRef = { provider: string; providerLabel: string; slot: number; label: string | null };
 type Slot = { slot: number; configured: boolean; label: string | null; health: string; paused: boolean; lastSuccessAt: string | null; lastRetestAt: string | null; fields?: Record<string, string> | null; duplicates?: DuplicateSlotRef[] };
@@ -109,6 +110,8 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
     setRevealedSecret(null);
   }
 
+  useEscape(Boolean(editing), closeEditor);
+
   async function toggleReveal(provider: Provider, slot: Slot) {
     if (revealedSecret !== null) { setRevealedSecret(null); return; }
     if (revealing) return;
@@ -148,16 +151,16 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
           </label>
         ))}
         <span className="provider-filter-actions">
-          <button type="button" className="text-button" onClick={() => setShown(null)} disabled={shown === null}>All</button>
-          <button type="button" className="text-button" onClick={() => setShown([])} disabled={visibleIds.length === 0}>None</button>
+          <IconButton label="Show all providers" className="ibtn-sm" icon={CheckCheck} size={14} onClick={() => setShown(null)} disabled={shown === null} />
+          <IconButton label="Show no providers" className="ibtn-sm" icon={SquareDashed} size={14} onClick={() => setShown([])} disabled={visibleIds.length === 0} />
           <span className="provider-filter-count">{visibleProviders.length} of {providers.length} shown</span>
         </span>
       </div>
       <div className="provider-cards">{visibleProviders.filter((provider) => provider.slots.length === 0).map((provider) => <article className="provider-card keyless-card" key={provider.id}>
         <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{KEYLESS_NOTES[provider.id] ?? "No key required. Requests use the provider's keyless route."}</p></div><span className="badge green"><span className="dot"/>Keyless</span></div>
       </article>)}{visibleProviders.filter((provider) => provider.slots.length > 0).map((provider) => <article className="provider-card" key={provider.id}>
-        <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{provider.configured} configured credentials · slot number preserves account quota grouping</p></div><span className={`badge ${provider.configured ? "green" : "amber"}`}><span className="dot"/>{provider.configured} / {provider.slots.length}</span></div>
-        <div className="provider-key-list">{provider.slots.map((slot) => {
+        <div className="provider-card-top"><ProviderMark provider={provider.id}/><div><h3>{provider.label}</h3><p>{provider.configured} configured · slot numbers group account quotas</p></div><span className={`badge ${provider.configured ? "green" : "amber"}`}><span className="dot"/>{provider.configured} / {provider.slots.length}</span></div>
+        <div className="provider-key-list">{provider.slots.filter((slot) => slot.configured).map((slot) => {
           const duplicates = slot.duplicates ?? [];
           const isDuplicated = duplicates.length > 0;
           const duplicateMessage = isDuplicated ? formatDuplicateTooltip(provider, duplicates) : "";
@@ -189,22 +192,25 @@ export function ProviderKeysPanel({ providers, onRefresh, onToast }: { providers
                 <small>{slot.configured ? `Last success ${slot.lastSuccessAt ? new Date(slot.lastSuccessAt).toLocaleString() : "not yet observed"}` : "No key is stored in this slot"}</small>
               </div>
             </div>
-            <span className={`badge ${!slot.configured ? "muted-badge" : slot.health === "healthy" ? "green" : slot.health === "invalid" ? "red" : "amber"}`}><span className="dot"/>{!slot.configured ? "Empty" : slot.paused ? "Paused" : slot.health}</span>
+            <span className={`badge ${slot.paused ? "amber" : slot.health === "healthy" ? "green" : slot.health === "invalid" ? "red" : "amber"}`}><span className="dot"/>{slot.paused ? "Paused" : slot.health}</span>
             <div className="provider-key-actions">
-              {slot.configured && <button className="icon-button" title="Retest key" aria-label={`Retest ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, "retest"))} onClick={() => void action(provider, slot, "retest")}><Radio size={14}/></button>}
-              {slot.configured && <button className="icon-button" title={slot.paused ? "Resume key" : "Pause key"} aria-label={`${slot.paused ? "Resume" : "Pause"} ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, slot.paused ? "resume" : "pause"))} onClick={() => void action(provider, slot, slot.paused ? "resume" : "pause")}>{slot.paused ? <Check size={14}/> : <X size={14}/>}</button>}
-              <button className="icon-button" title={slot.configured ? "Replace key" : "Add key"} aria-label={`${slot.configured ? "Replace" : "Add"} ${provider.label} slot ${slot.slot}`} onClick={() => { setError(""); setEditing({ provider, slot }); }}><KeyRound size={14}/></button>
-              {slot.configured && <button className="icon-button danger-icon" title="Remove key" aria-label={`Remove ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, "remove"))} onClick={() => void action(provider, slot, "remove")}><Trash2 size={14}/></button>}
+              <IconButton className="ibtn-sm" tip="left" icon={Radio} size={14} label={`Retest ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, "retest"))} onClick={() => void action(provider, slot, "retest")} />
+              <IconButton className="ibtn-sm" tip="left" icon={slot.paused ? Play : Pause} size={14} label={`${slot.paused ? "Resume" : "Pause"} ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, slot.paused ? "resume" : "pause"))} onClick={() => void action(provider, slot, slot.paused ? "resume" : "pause")} />
+              <IconButton className="ibtn-sm" tip="left" icon={KeyRound} size={14} label={`Replace ${provider.label} slot ${slot.slot}`} onClick={() => { setError(""); setEditing({ provider, slot }); }} />
+              <IconButton className="ibtn-sm" tip="left" variant="danger" icon={Trash2} size={14} label={`Remove ${provider.label} slot ${slot.slot}`} disabled={actionBusy.has(actionKey(provider.id, slot.slot, "remove"))} onClick={() => void action(provider, slot, "remove")} />
             </div>
             {isDuplicated && <span className="provider-duplicate-tooltip" role="tooltip">{duplicateMessage}</span>}
           </div>;
         })}</div>
-        <button className="button small-button" onClick={() => { const slot = provider.slots.find((item) => !item.configured); if (slot) { setError(""); setEditing({ provider, slot }); } else onToast("All provider slots are occupied. Replace or remove a key first."); }}><Plus size={14}/> Add to next empty slot</button>
+        {provider.slots.some((slot) => !slot.configured) && <div className="slot-add-row">
+          <span>Add a key</span>
+          {provider.slots.filter((slot) => !slot.configured).map((slot) => <button type="button" className="slot-add" key={slot.slot} data-tip={`Add ${provider.label} key to slot ${slot.slot}`} aria-label={`Add ${provider.label} slot ${slot.slot}`} onClick={() => { setError(""); setEditing({ provider, slot }); }}><Plus size={11} aria-hidden="true" />{slot.slot}</button>)}
+        </div>}
       </article>)}</div>
     </section>
     {editing && <div className="modal-backdrop" role="presentation"><section className="modal panel provider-key-modal" role="dialog" aria-modal="true" aria-labelledby="provider-key-title">
-      <div className="modal-title"><div><h2 id="provider-key-title">{editing.slot.configured ? "Replace provider key" : "Add provider key"}</h2><p>{editing.provider.label} · slot {editing.slot.slot}</p></div><button className="icon-button" type="button" aria-label="Close" onClick={closeEditor}><X size={17}/></button></div>
-      <form action={save}><label>Slot label <small>Optional</small></label><input className="field" name="label" maxLength={80} defaultValue={editing.slot.label || ""} placeholder={`${editing.provider.label} account ${editing.slot.slot}`}/>{editing.slot.configured && <><label>Stored key</label><div className="provider-key-reveal"><input className="field" readOnly type="text" spellCheck={false} aria-label="Stored provider key" value={revealedSecret ?? ""} placeholder="Hidden until you reveal it"/><button className="button small-button" type="button" disabled={revealing} onClick={() => void toggleReveal(editing.provider, editing.slot)}>{revealing ? <RefreshCw size={14} className="spin"/> : revealedSecret === null ? <Eye size={14}/> : <EyeOff size={14}/>}{revealedSecret === null ? "Reveal" : "Hide"}</button></div></>}<label>Provider API key</label><input className="field" name="secret" type="password" autoComplete="new-password" minLength={1} maxLength={8192} placeholder="Paste the provider key" required/>{(editing.provider.fieldSpecs ?? []).map((spec) => <div key={spec.name}><label>{spec.label}</label><input className="field" name={`field_${spec.name}`} defaultValue={editing.slot.fields?.[spec.name] ?? ""} placeholder={spec.placeholder} maxLength={64} autoComplete="off" spellCheck={false} required /><p className="provider-key-disclosure">{spec.hint}</p></div>)}<p className="provider-key-disclosure">FreeRouter checks provider authentication, then encrypts the value before storing it. A saved key can be revealed here on demand; it is never written to logs.</p>{error && <p className="error-text" role="alert">{error}</p>}<button className="button primary full" type="submit" disabled={saving}>{saving ? <><RefreshCw size={14} className="spin"/> Checking and saving…</> : <><Check size={14}/> Verify and save</>}</button></form>
+      <div className="modal-title"><div><h2 id="provider-key-title">{editing.slot.configured ? "Replace provider key" : "Add provider key"}</h2><p>{editing.provider.label} · slot {editing.slot.slot}</p></div><IconButton label="Close" tip="left" icon={X} onClick={closeEditor} /></div>
+      <form action={save}><label>Slot label <small>Optional</small></label><input className="field" name="label" maxLength={80} defaultValue={editing.slot.label || ""} placeholder={`${editing.provider.label} account ${editing.slot.slot}`}/>{editing.slot.configured && <><label>Stored key</label><div className="provider-key-reveal"><input className="field" readOnly type="text" spellCheck={false} aria-label="Stored provider key" value={revealedSecret ?? ""} placeholder="Hidden until you reveal it"/><IconButton variant="outline" tip="left" label={revealedSecret === null ? "Reveal stored key" : "Hide stored key"} icon={revealing ? RefreshCw : revealedSecret === null ? Eye : EyeOff} iconClassName={revealing ? "spin" : undefined} disabled={revealing} onClick={() => void toggleReveal(editing.provider, editing.slot)} /></div></>}<label>Provider API key</label><input className="field" name="secret" type="password" autoComplete="new-password" minLength={1} maxLength={8192} placeholder="Paste the provider key" required/>{(editing.provider.fieldSpecs ?? []).map((spec) => <div key={spec.name}><label>{spec.label}</label><input className="field" name={`field_${spec.name}`} defaultValue={editing.slot.fields?.[spec.name] ?? ""} placeholder={spec.placeholder} maxLength={64} autoComplete="off" spellCheck={false} required /><p className="provider-key-disclosure">{spec.hint}</p></div>)}<p className="provider-key-disclosure">FreeRouter checks provider authentication, then encrypts the value before storing it. A saved key can be revealed here on demand; it is never written to logs.</p>{error && <p className="error-text" role="alert">{error}</p>}<button className="button primary full" type="submit" disabled={saving}>{saving ? <><RefreshCw size={14} className="spin"/> Checking and saving…</> : <><Check size={14}/> Verify and save</>}</button></form>
     </section></div>}
   </>;
 }

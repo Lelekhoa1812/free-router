@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
-import {ArrowRight,Check,Clipboard,Database,KeyRound,Radio,ShieldCheck} from "lucide-react";
+import {ArrowRight,Check,Database,KeyRound,Radio,ShieldCheck} from "lucide-react";
+import {CopyButton} from "@/components/ui";
 export function SetupChecklist(){
   const [data,setData]=useState<any>(null);
   const [key,setKey]=useState("");
@@ -62,7 +63,7 @@ export function SetupChecklist(){
           </button>}
           {i===2&&<a className="button small-button" href="/?tab=Providers"><Radio size={14}/> Review providers</a>}
         </div>)}
-        {key&&<div className="setup-secret"><b>Copy your new API key. It will only be shown here once.</b><code>{key}</code><button className="button" onClick={()=>navigator.clipboard.writeText(key)}><Clipboard size={14}/> Copy key</button></div>}
+        {key&&<div className="setup-secret"><b>Copy your new API key. It will only be shown here once.</b><code>{key}</code><CopyButton value={key} label="Copy key" variant="outline" /></div>}
       </section>
       <section className="panel setup-note"><Database size={17}/><span>MongoDB is the only durable database. Operational records are retained on bounded schedules; production storage-pressure controls remain under implementation.</span></section>
       <section className="panel setup-note"><ShieldCheck size={17}/><span>Do not place provider secrets or client keys in screenshots, source files, browser local storage, or Git.</span></section>

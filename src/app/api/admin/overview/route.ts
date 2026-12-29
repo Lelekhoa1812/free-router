@@ -13,7 +13,7 @@ export async function GET() {
     const [keys, requests, recent] = await Promise.all([
       db.collection("client_keys").countDocuments({ status: "active" }),
       db.collection("requests").countDocuments({ createdAt: { $gte: new Date(Date.now() - 86400000) } }),
-      db.collection("requests").find({}, { projection: { requestId: 1, model: 1, provider: 1, status: 1, createdAt: 1, durationMs: 1 } }).sort({ createdAt: -1 }).limit(12).toArray(),
+      db.collection("requests").find({}, { projection: { requestId: 1, requestedModel: 1, model: 1, provider: 1, status: 1, createdAt: 1, durationMs: 1, latencyMs: 1 } }).sort({ createdAt: -1 }).limit(12).toArray(),
     ]);
     payload = { configuration: getConfigurationStatus(), keys, requests24h: requests, models: MODEL_CATALOG.filter(m => m.status === "ready").length, recent: recent.map(r => ({ ...r, _id: String(r._id) })) };
   } catch {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
 import { FREE_TIER_NOTES } from "@/lib/quota/free-tier";
+import { IconButton } from "@/components/ui";
 
 interface QuotaSnapshot {
   available: boolean;
@@ -102,9 +103,7 @@ export function QuotaPanel() {
             <h2>Quota routing</h2>
             <p>Operator-declared provider limits; counters are live values from the coordination store.</p>
           </div>
-          <button className="button small-button" onClick={() => void refresh()} disabled={loading}>
-            <RefreshCw size={14} /> Refresh
-          </button>
+          <IconButton label="Refresh quota" tip="left" variant="outline" icon={RefreshCw} iconClassName={loading ? "spin" : undefined} disabled={loading} onClick={() => void refresh()} />
         </div>
         <div className="quota-summary">
           <span className={`badge ${data?.mode === "enforce" ? "green" : data?.mode === "observe" ? "amber" : "blue"}`}>

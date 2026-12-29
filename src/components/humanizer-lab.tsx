@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Feather, ShieldCheck } from "lucide-react";
+import { Code2, Eye, Feather, ShieldCheck, Square } from "lucide-react";
+import { IconButton } from "@/components/ui";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { PlaygroundHeader, formatDuration, useRunClock, useServiceModels } from "@/components/playground-kit";
 import { findTells } from "@/lib/humanizer/tells";
@@ -103,7 +104,7 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
       <label className="play-control prompt-control">{mode === "rewrite" ? "Text to rewrite" : "Request"}<textarea className="field prompt-area" value={text} onChange={(event) => setText(event.target.value)} disabled={busy} placeholder={mode === "rewrite" ? "Paste text that sounds machine-written…" : "Ask for something to be written…"} /></label>
       {mode === "rewrite" && <p className="humanizer-tells-line" aria-live="polite">{count(inputTells) ? `${count(inputTells)} tells found in this text: ${inputTells.map((hit) => `${hit.label.toLowerCase()} ×${hit.count}`).join(", ")}` : "No mechanical tells found in this text."}</p>}
       <label className="play-control prompt-control">Writing sample (optional)<textarea className="field decision-question" value={voice} onChange={(event) => setVoice(event.target.value)} disabled={busy} placeholder="Paste a few paragraphs you wrote; the reply will match their voice." maxLength={8000} /></label>
-      <div className="play-submit-row"><p><ShieldCheck size={14} /> Real provider quota is used. Prompt content is not added to ordinary request logs.<small>{modelsError ? `Model discovery unavailable · ${modelsError}` : `${Math.max(0, models.length - 1)} eligible models`} · /v1/humanizer</small></p>{busy ? <button className="button play-submit stop-request" type="button" onClick={() => abortRef.current?.abort()}>Stop</button> : <button className="button play-submit" type="button" onClick={() => void send()} disabled={!text.trim()}><Feather size={15} /> {mode === "rewrite" ? "Rewrite" : "Write"}</button>}</div>
+      <div className="play-submit-row"><p><ShieldCheck size={14} /> Real provider quota is used. Prompt content is not added to ordinary request logs.<small>{modelsError ? `Model discovery unavailable · ${modelsError}` : `${Math.max(0, models.length - 1)} eligible models`} · /v1/humanizer</small></p>{busy ? <IconButton label="Stop" tip="left" variant="stop" className="play-submit" icon={Square} size={15} onClick={() => abortRef.current?.abort()} /> : <IconButton label={mode === "rewrite" ? "Rewrite" : "Write"} tip="left" variant="primary" className="play-submit" icon={Feather} size={19} onClick={() => void send()} disabled={!text.trim()} />}</div>
       {error && <div className="play-error" role="alert">{error}</div>}
     </section>
     <aside className="play-inspector" aria-label="Humanizer run inspector">
@@ -114,7 +115,7 @@ export function HumanizerLab({ onDone }: { onDone: (id: string) => void }) {
       <div className="run-route"><span>Finish reason</span><b>{run?.finishReason || "Not available"}</b></div>
       <div className="run-route"><span>Request ID</span><b className="mono">{run?.requestId || "Assigned at admission"}</b></div>
       {answer && !busy && outputTells.length > 0 && <div className="decision-inspector-note"><span>Left in the reply: {outputTells.map((hit) => `${hit.label.toLowerCase()} (${hit.samples.join(", ")})`).join("; ")}</span></div>}
-      <div className="answer-panel"><div className="answer-panel-head"><span>{mode === "rewrite" ? "REWRITTEN TEXT" : "REPLY"}</span><div className="answer-panel-actions"><div className="output-mode-switch" role="group" aria-label="Output display mode"><button type="button" aria-pressed={view === "raw"} className={view === "raw" ? "active" : ""} onClick={() => setView("raw")}>Raw</button><button type="button" aria-pressed={view === "preview"} className={view === "preview" ? "active" : ""} onClick={() => setView("preview")}>Preview</button></div></div></div>
+      <div className="answer-panel"><div className="answer-panel-head"><span>{mode === "rewrite" ? "REWRITTEN TEXT" : "REPLY"}</span><div className="answer-panel-actions"><div className="output-mode-switch" role="group" aria-label="Output display mode"><button type="button" aria-label="Raw output" title="Raw output" aria-pressed={view === "raw"} className={view === "raw" ? "active" : ""} onClick={() => setView("raw")}><Code2 size={13} aria-hidden="true" /></button><button type="button" aria-label="Preview output" title="Preview output" aria-pressed={view === "preview"} className={view === "preview" ? "active" : ""} onClick={() => setView("preview")}><Eye size={13} aria-hidden="true" /></button></div></div></div>
         {view === "preview" && answer ? <MarkdownPreview content={answer} untrusted /> : <pre aria-live="polite">{answer || (busy ? "Waiting for the first token…" : "The reply will appear here.")}</pre>}</div>
     </aside>
   </div>;
