@@ -1,182 +1,268 @@
 # FreeRouter
 
-FreeRouter is a self-hosted, OpenAI-compatible gateway for free-tier models from Google AI Studio, NVIDIA NIM, OpenRouter, Mistral AI, Matilda (Maincode) and Groq, with OrcaRouter and TokenHarbor waiting on a passing probe. Provider access and included usage depend on each account. It also exposes TypeSafe Jev as a separate Decisions API and native System One endpoint. The dashboard uses a rotating six-digit shared password delivered over SMTP; registered email addresses receive password mail, and the first address is required at login only until a second recipient is added. Generated `sk-fr-` keys authorize `/v1` API calls.
+**One gateway, one key, every model surface.** FreeRouter is a self-hosted, OpenAI-compatible gateway that pools recurring free tiers from many providers behind a single `sk-fr-` key: chat and Responses, decisions, embeddings, reranking, search and deep research, web extraction, moderation, translation, OCR, document parsing, speech and images. It ships with a dashboard to manage provider keys, client keys, quotas and usage, and to try every endpoint.
 
-## Current implementation
+![Agent research in the Playground: a plan, provider searches, page reads and a cited report](docs/screenshots/playground-research.png)
 
-This repository contains a runnable Next.js 16 gateway (Node.js 24, Fluid Compute) with:
+> Screenshots come from a local run against a scratch database. API keys, request history and users are [seeded demo data](scripts/seed-demo-data.mjs); Playground results are real provider responses captured on 29 December 2026. Free tiers change, so your results will differ.
 
-- **Provider integrations**: Google AI Studio, NVIDIA NIM, OpenRouter, Mistral AI, Matilda (Maincode), ZenMux, OrcaRouter, TokenHarbor, Groq, Novita AI, Hyperbolic, Inference.net, Azure OpenAI, APInex, Fish Audio, ElevenLabs, Chandra OCR (Datalab), Cloudflare Workers AI, Sightengine, Exa, Tavily, Firecrawl, and the keyless Jina Reader and MyMemory routes. Providers are kept only when their free tier recurs without a paid plan, card, prepaid credit or one-time trial. ZenMux, Novita AI, Hyperbolic, Inference.net and Azure OpenAI fail that rule: their code paths remain but their models are `unavailable`. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for each verdict and [model-key.md](model-key.md) for the keys to configure
-- **Model registry**: `src/lib/models/catalog.ts` with capability states (passed/failed/unknown/unsupported), readiness statuses (ready/experimental/unavailable/restricted), and dated probe evidence
-- **Chat Completions**: `/v1/chat/completions` with SSE streaming and JSON responses, tool calls, strict JSON Schema validation, vision, reasoning effort, and alias routing (`fr-fast`, `fr-code`, `fr-quality`, `fr-vision`, `fr-auto`)
-- **Responses API**: `/v1/responses` with stored state (encrypted, 24-hour expiry), streaming, retrieval, deletion, and input-item listing
-- **Embeddings**: `/v1/embeddings` with explicit model IDs, dimensions, retrieval modes (`query`/`passage`), float/base64 output, and dedicated `embeddings` scope
-- **Jev / Decisions**: `/v1/systemone` (native), `/v1/decisions` (OpenAI Decisions adapter), `/v1/models?type=decision` discovery
-- **Services with named models**: speech and transcription (`/v1/audio/*`), rerank (`/v1/rerank`), document parsing and OCR (`/v1/documents/parse`, `/v1/documents/ocr`), image generation (`/v1/images/generations`), keyless web extract (`/v1/extract`), translation (`/v1/translations`), web search (`/v1/search`) and rule-based text moderation (`/v1/moderations`). Each has its own key scope and `GET /v1/models?type=…` discovery
-- **Quota ledger**: MongoDB-backed admission with per-minute and provider-local-day request/token windows, observe/enforce modes, admin dashboard
-- **Admin dashboard**: Provider credential management (encrypted in MongoDB), API key management with scopes/expiry/revocation, user management, quota monitoring, playground
-- **Authentication**: SMTP-delivered shared six-digit password, signed 30-day cookies, failed-login throttling, bootstrap from `SMTP_USER`
+- [What you get](#what-you-get)
+- [Dashboard tour](#dashboard-tour)
+- [Playground](#playground)
+- [Quick start](#quick-start)
+- [API](#api)
+- [Routing and quotas](#routing-and-quotas)
+- [Storage and privacy](#storage-and-privacy)
+- [Development](#development)
+- [Deployment](#deployment)
+- [Documentation](#documentation)
 
-The model catalog in `src/lib/models/catalog.ts` is a dated probe snapshot. Availability changes; administrators should use the model page and run live checks before enabling a newly discovered model. The implementation is a functional release candidate with documented release gates in [implementation status](docs/IMPLEMENTATION_STATUS.md).
+## What you get
+
+| Surface | Endpoint | Served by | Key scope |
+|---|---|---|---|
+| Chat Completions (streaming, tools, JSON Schema, vision) | `/v1/chat/completions` | Google AI Studio, NVIDIA NIM, OpenRouter, Mistral, Matilda, Groq and others | `chat` |
+| Responses API with encrypted stored state | `/v1/responses` | Same chat routes | `responses` |
+| Humanizer: rewrite or write without AI tells | `/v1/humanizer` | Eligible chat models (`fr-humanizer`) | `chat` |
+| Decisions | `/v1/decisions`, `/v1/systemone` | TypeSafe Jev, OpenRouter decider models, chat deciders (`fr-decider`) | `decisions` |
+| Embeddings | `/v1/embeddings` | Explicit model IDs only | `embeddings` |
+| Reranking | `/v1/rerank` | NVIDIA retrieval models | `rerank` |
+| Document parsing and OCR | `/v1/documents/parse`, `/v1/documents/ocr` | NVIDIA parse, Chandra OCR | `documents` |
+| Web search | `/v1/search` | Exa, Tavily, Firecrawl | `search` |
+| Deep research with citations | `/v1/research` | Search providers plus chat models | `search` and `chat` |
+| Web page to Markdown | `/v1/extract` | Jina Reader (keyless) | `extract` |
+| Text moderation | `/v1/moderations` | Sightengine rules | `moderation` |
+| Translation | `/v1/translations` | MyMemory (keyless) | `translation` |
+| Speech and transcription | `/v1/audio/speech`, `/v1/audio/transcriptions` | Fish Audio, ElevenLabs | `audio` |
+| Image generation | `/v1/images/generations` | Cloudflare Workers AI (FLUX) | `images` |
+
+Also built in:
+
+- **Failover across key slots.** Each provider has nine numbered slots. Keys are encrypted in MongoDB, health-checked, and can be paused, renamed or retested from the dashboard.
+- **Routing aliases** (`fr-auto`, `fr-fast`, `fr-code`, `fr-quality`, `fr-vision`) that only pick models which passed the probes they need.
+- **Quota ledger** with per-minute and per-day request and token windows, in observe or enforce mode.
+- **Scoped client keys** with revocation, and per-model allow-lists.
+- **Token usage analytics** (read, write, cache read, cache write) without storing prompts.
+
+A provider is kept only when its free tier recurs without a paid plan, card, prepaid credit or one-time trial. Providers that fail this rule stay in the code with their models marked `unavailable`. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for each verdict.
+
+## Dashboard tour
+
+### Overview
+
+Connected providers with a meter for each provider's key slots, gateway readiness, and the latest requests.
+
+![Overview](docs/screenshots/overview.png)
+
+### Providers
+
+Add, retest, pause, rename, replace or remove keys per slot. A stored key is revealed only when an administrator asks for it.
+
+![Providers](docs/screenshots/providers.png)
+
+### Models and routing
+
+The registry lists every catalogued model with context, output limit and probed text, tools, schema and vision support. Routing shows what each alias tries, in order, and which entries are skipped for lack of a key.
+
+| Models | Routing |
+|---|---|
+| ![Models](docs/screenshots/models.png) | ![Routing](docs/screenshots/routing.png) |
+
+### API keys and requests
+
+Create a scoped key, copy it once, edit its scopes or revoke it. Requests charts token usage over 24 hours or 7 days and filters by provider and model.
+
+![Client keys](docs/screenshots/api-keys.png)
+
+![Token usage](docs/screenshots/requests.png)
+
+### Quota, users, storage, settings and API reference
+
+| Quota | Users |
+|---|---|
+| ![Quota](docs/screenshots/quota.png) | ![Users](docs/screenshots/users.png) |
+| **Storage** | **Settings** |
+| ![Storage](docs/screenshots/storage.png) | ![Settings](docs/screenshots/settings.png) |
+
+The **Endpoints** page documents every route with copyable cURL, TypeScript and Python examples.
+
+![Endpoints](docs/screenshots/endpoints.png)
+
+## Playground
+
+Every endpoint can be run from the dashboard against live providers, with the resolved model, provider, timing and request ID alongside the result. These runs spend real free-tier quota.
+
+### Chat with Markdown, code and diagrams
+
+Streamed responses render tables, highlighted code and Mermaid diagrams.
+
+![Chat: a failover design with a diagram, table and TypeScript](docs/screenshots/playground-chat.png)
+
+### Search: read, compare, research
+
+Run one provider and read the top pages, compare Exa, Tavily and Firecrawl on the same query, or let the research agent plan, search, read, verify and review a cited report.
+
+![Three search providers compared on one query](docs/screenshots/playground-compare.png)
+
+### Language tools
+
+| Humanizer: before and after | Decisions with a probability |
+|---|---|
+| ![Humanizer](docs/screenshots/playground-humanizer.png) | ![Decisions](docs/screenshots/playground-decisions.png) |
+| **Moderation with matched spans** | **Translation** |
+| ![Moderation](docs/screenshots/playground-moderation.png) | ![Translation](docs/screenshots/playground-translation.png) |
+
+### Retrieval, documents and media
+
+| OCR of a sample invoice | Image generation |
+|---|---|
+| ![OCR](docs/screenshots/playground-ocr.png) | ![Images](docs/screenshots/playground-images.png) |
+| **Embeddings** | **Web extract** |
+| ![Embeddings](docs/screenshots/playground-embeddings.png) | ![Extract](docs/screenshots/playground-extract.png) |
+| **Text to speech** | |
+| ![Speech](docs/screenshots/playground-audio.png) | |
+
+Reranking, document parsing and transcription have Playground tabs too.
 
 ## Quick start
 
-### Prerequisites
-- Node.js 24.x
-- pnpm
-- MongoDB (Atlas or compatible)
-- SMTP credentials (Gmail app password recommended)
-
-### Local development
+Needs Node.js 24, pnpm, MongoDB (Atlas or compatible) and SMTP credentials for the sign-in email.
 
 ```sh
-# Clone and install
 pnpm install --frozen-lockfile
-
-# Copy environment template and fill values
-cp .env.example .env
-
-# Run development server
+cp .env.example .env    # fill in the values
 pnpm dev
 ```
 
-Open `http://localhost:3000`. The first password recipient is bootstrapped from `SMTP_USER`: request a sign-in email, then enter that address and its six-digit code. While fewer than two recipient emails exist, login requires the registered email plus the shared code. At two or more recipients, the email field disappears and the shared six-digit code alone signs administrators in; recipients are then delivery contacts, not login identities. Existing sessions are retained until their normal expiry or password rotation. Add/remove recipients and rotate the shared code under **Users**. Create a client key under **API keys**, then use `http://localhost:3000/v1` as the OpenAI-compatible base URL.
+Open `http://localhost:3000`, then:
 
-A local Vercel production build is checked with `pnpm build`.
+1. Request a sign-in email. The first recipient is bootstrapped from `SMTP_USER`.
+2. Add provider keys under **Providers**.
+3. Create a client key under **API keys**.
+4. Point any OpenAI client at `http://localhost:3000/v1`.
+
+```sh
+curl http://localhost:3000/v1/chat/completions \
+  -H "Authorization: Bearer $FREEROUTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"fr-auto","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+### Sign-in
+
+The dashboard uses a shared six-digit password delivered over SMTP. With fewer than two recipient emails, sign-in needs the registered email and the password. With two or more, the password alone signs in and the addresses only receive mail. Recipients are managed and the password rotated under **Users**. Sessions last 30 days, or until the password rotates.
 
 ### Environment variables
-
-See `.env.example` for the full list. Required server settings:
 
 | Variable | Purpose |
 |---|---|
 | `MONGO_DB_CONNECTION_STRING` | MongoDB connection string |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Email delivery for shared password |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Email delivery of the sign-in password |
 | `ADMIN_SESSION_SECRET` | Admin cookie signing (32+ random bytes) |
 | `STATE_ENCRYPTION_KEY` | AES-256-GCM for provider keys and Responses state (32+ random bytes) |
-| `PREVIOUS_STATE_ENCRYPTION_KEY` | Previous encryption key for rotation |
+| `PREVIOUS_STATE_ENCRYPTION_KEY` | Previous key, during rotation |
 | `CLIENT_KEY_HASH_SECRET` | HMAC for client key hashes (32+ random bytes) |
-| `CRON_SECRET` | Daily maintenance cron authorization |
-| `JEV_TYPESAFE_API_KEY` | TypeSafe Jev access (optional, for Decisions/System One) |
+| `CRON_SECRET` | Authorizes the daily maintenance cron |
+| `JEV_TYPESAFE_API_KEY` | Optional TypeSafe Jev access |
 
-Provider API keys are **not** set via environment variables. They are added, tested, and encrypted in MongoDB through the **Providers** dashboard page. Each provider has nine numbered slots; slot number defines its independent quota group.
+See [`.env.example`](.env.example) for the full list. Provider API keys are **not** environment variables: add them on the **Providers** page, where they are tested and encrypted.
 
-Quota routing starts in `QUOTA_MODE=observe` (default), which records counters without rejecting traffic. Map provider keys to real account/project groups in `QUOTA_CONFIG_JSON`, compare the **Quota** dashboard with the provider console, then switch to `enforce`. See [quota routing](docs/QUOTA_ROUTING.md) for the configuration shape, defaults, and rollout steps.
+### Demo data
 
-## OpenAI-compatible API
+To fill a **local scratch database** with the sample keys and request history shown above:
 
-The gateway exposes:
+```sh
+APP_URL=http://localhost:3000 node scripts/seed-demo-data.mjs
+```
 
-- `GET /v1/models` and `GET /v1/models/{provider-qualified-model}` — chat models and aliases for keys with `chat` or `responses` scope; embeddings for `embeddings` scope; Jev models with `?type=decision`
-- `POST /v1/chat/completions` — SSE and JSON, one choice, supported fields: `model`, `messages`, `stream`, `stream_options.include_usage`, `max_tokens`/`max_completion_tokens`, `temperature`, `top_p`, `stop`, `tools`, `tool_choice`, `parallel_tool_calls`, `response_format` (`json_object`/`json_schema`), `reasoning_effort`, `user`, `prompt_cache_key`, `store:false`
-- `POST /v1/responses` — stored response retrieval/deletion, input-item listing, streaming
-- `GET /v1/models?type=decision` and `POST /v1/decisions` — OpenAI Decisions adapter
-- `POST /v1/systemone` and `GET /v1/systemone/models` — TypeSafe native System One
-- `POST /v1/audio/speech`, `POST /v1/audio/transcriptions` — Fish Audio and ElevenLabs (`audio` scope)
-- `POST /v1/rerank`, `POST /v1/documents/parse` — NVIDIA retrieval models (`rerank`, `documents` scopes); `POST /v1/documents/ocr` — Chandra OCR (`documents`)
-- `POST /v1/images/generations` — Cloudflare Workers AI FLUX models (`images` scope)
-- `POST /v1/extract` — keyless Jina Reader, public URL to Markdown (`extract` scope)
-- `POST /v1/translations` — MyMemory translation (`translation` scope)
-- `POST /v1/search` — web search with Exa, Tavily or Firecrawl, chosen by `model` (`search` scope)
-- `POST /v1/research` — deep research: planned sub-questions, parallel search, page reads, quote-checked notes and a cited report, with optional SSE progress (`search` and `chat` scopes; Jev may veto an early stop when configured)
-- `POST /v1/moderations` — Sightengine rule-based text moderation (`moderation` scope; gated until its live probe passes, see [docs/SIGHTENGINE.md](docs/SIGHTENGINE.md))
+The script refuses any database that is not local, and refuses the database name `freerouter`.
 
-Request and response contracts for every route are in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
+## API
 
-### Model aliases
+All routes take `Authorization: Bearer sk-fr-…`. Full request and response shapes are in [API contracts](docs/API_CONTRACTS.md).
 
-| Alias | Purpose | Routing |
+- `GET /v1/models`, `GET /v1/models/{id}`: chat models and aliases. `?type=` lists the models of one service, for example `decision`, `humanizer`, `rerank` or `search`.
+- `POST /v1/chat/completions`: SSE or JSON, tool calls, `json_object` and `json_schema`, `reasoning_effort`, image input.
+- `POST /v1/responses`, `GET|DELETE /v1/responses/{id}`, `GET /v1/responses/{id}/input_items`.
+- `POST /v1/humanizer`
+- `POST /v1/decisions`, `POST /v1/systemone`, `GET /v1/systemone/models`
+- `POST /v1/embeddings`, `POST /v1/rerank`, `POST /v1/documents/parse`, `POST /v1/documents/ocr`
+- `POST /v1/search`, `POST /v1/research`, `POST /v1/extract`
+- `POST /v1/moderations`, `POST /v1/translations`
+- `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`, `POST /v1/images/generations`
+
+Chat has the routing aliases below. Decisions and the humanizer have their own (`fr-decider`, `fr-humanizer`). Other services, such as embeddings, images or search, take an explicit model ID.
+
+## Routing and quotas
+
+| Alias | For | Picks from |
 |---|---|---|
-| `fr-fast` | Low latency | Fast models with passed text probe |
-| `fr-code` | General coding | ≥200k context, passed text/tools/schema |
-| `fr-quality` | Complex reasoning | High-capability models |
-| `fr-vision` | Image understanding | Only models with passed vision probe |
-| `fr-auto` | Automatic | Deterministic fallback by default; Jev classifier opt-in |
+| `fr-fast` | Low latency | Fast models that passed the text probe |
+| `fr-code` | General coding | Long-context models that passed text, tools and schema probes |
+| `fr-quality` | Complex reasoning | Higher-capability models |
+| `fr-vision` | Image input | Only models whose image request was verified |
+| `fr-auto` | Automatic | Image input goes to `fr-vision`, high reasoning to `fr-quality`, low to `fr-fast`, everything else to `fr-code` |
 
-Use a generated `sk-fr-` key as the Bearer token. Model aliases include provider-qualified IDs like `google/gemini-3.5-flash`, `nvidia/qwen/qwen4-35b-a3b`, `openrouter/nvidia/nemotron-3.5-super-vl:free`, `mistral/ministral-8b-2512`, `matilda/matilda`.
+A provider-qualified ID such as `google/gemini-3.5-flash` or `nvidia/qwen/qwen4-35b-a3b` never changes model. The catalogue in [`src/lib/models/catalog.ts`](src/lib/models/catalog.ts) is a dated probe snapshot.
 
-Cursor's built-in Auto selector is different from FreeRouter's `fr-auto`; configure a custom model and the `/v1` base URL in Cursor's OpenAI API key settings. Some Cursor features do not support BYOK or custom providers; deployed Cursor acceptance remains a release gate.
+Administrators can turn on Jev classification for `fr-auto` in **Settings**. It sends up to 8,192 characters of the latest user message to TypeSafe, spends Jev credits, and only chooses the routing category.
 
-`fr-auto` uses deterministic routing by default (vision → `fr-vision`, high reasoning → `fr-quality`, low reasoning → `fr-fast`, else `fr-code`). Administrators can explicitly enable Jev classification in Settings. The classifier sees a bounded excerpt (≤8,192 chars) of the latest user message and request requirements and consumes TypeSafe credits. It only returns a routing category; the coding answer still comes from a selected LLM.
+**Quotas** start in `QUOTA_MODE=observe`, which counts without rejecting. Map keys to real account groups in `QUOTA_CONFIG_JSON`, compare the **Quota** page with the provider console, then switch to `enforce`. An exhausted window then returns 429 `quota_exhausted` with `Retry-After`. This is local accounting, not provider quota discovery. See [quota routing](docs/QUOTA_ROUTING.md).
 
-### Quota admission
-
-Chat Completions and the authenticated Playground pass through the local quota ledger before upstream dispatch. In `enforce` mode, an exhausted configured window returns HTTP 429 with code `quota_exhausted` and `Retry-After`; an upstream provider 429 remains a separate `rate_limit_exceeded` response. Observe mode records the same counters without blocking. The **Quota** dashboard shows groups, limits, live usage, remaining headroom, and reset times. This is local gateway accounting, not provider quota discovery.
+**Cursor:** set the OpenAI base URL to your deployment plus `/v1` and choose `fr-auto` or `fr-code`. Cursor's own Auto selector is separate from `fr-auto`, and some Cursor features do not support custom providers.
 
 ## Storage and privacy
 
-- **MongoDB**: Hashed client-key credentials, sanitized operational metadata, configuration, encrypted Responses state
-- **Coordination** (MongoDB `coordination` collection, every document expires): rate windows, in-flight leases, quota request/token counters and settlement markers, short-lived classifier decisions, failed-login throttling
-- Quota keys contain provider, group, public model ID, and time-window labels only — no prompt content, client keys, or provider secrets
-- Normal request logs omit message content
-- Stored Responses payloads are compressed and AES-256-GCM encrypted, owner-scoped with 24-hour logical expiry
-- `store:false` does not write a new response record
-- The dashboard never displays provider secret values
+- MongoDB holds hashed client keys, encrypted provider keys, sanitized request metadata, configuration and encrypted Responses state.
+- Rate windows, leases, quota counters and login throttling live in an expiring `coordination` collection, with no prompt content or secrets in its keys.
+- Ordinary request logs omit message content.
+- Stored Responses are compressed, AES-256-GCM encrypted, owner-scoped and expire after 24 hours. `store:false` writes no record.
 
-The temporary content-debugging workflow and complete retention/capacity budgets are not implemented yet. Treat that as a release blocker before production use with sensitive traffic.
+The temporary content-debugging workflow and the full retention and capacity budgets are not implemented. Treat that as a release blocker before using FreeRouter with sensitive production traffic.
 
-## Verification commands
+## Development
 
 ```sh
-# Type checking
 pnpm typecheck
-
-# Unit and integration tests
 pnpm test
-
-# Coordination and usage integration tests (requires a local MongoDB)
-MONGO_TEST_URI=mongodb://127.0.0.1:27017 pnpm test:coordination
-
-# Production build
+MONGO_TEST_URI=mongodb://127.0.0.1:27017 pnpm test:coordination   # needs a local MongoDB
 pnpm build
-
-# Live model smoke test (uses local .env credentials)
-pnpm smoke:models
-
-# Matilda-specific smoke test
-pnpm smoke:matilda
-
-# Mistral-specific smoke test
-MISTRAL_SMOKE_MODEL=mistral/ministral-8b-2512 pnpm smoke:mistral
-
-# TokenHarbor smoke test
-pnpm smoke:tokenharbor
-
-# Deployed smoke test (set FREEROUTER_BASE_URL)
-pnpm smoke:deployment
 ```
+
+Live smoke tests spend real quota and read local `.env` credentials: `pnpm smoke:models`, `smoke:retrieval`, `smoke:codex-agent`, `smoke:matilda`, `smoke:mistral`, `smoke:tokenharbor`, and `smoke:deployment` (set `FREEROUTER_BASE_URL`).
+
+CI runs typecheck, tests, coordination tests and a build on every push to `main`.
 
 ## Deployment
 
-Deploy as a Node.js 24 Vercel application with Fluid Compute and a 300-second function duration. Set the required server variables in the Vercel project. Configure the maintenance cron secret as `CRON_SECRET`, then run the daily job in `vercel.json`. Provider API keys are encrypted in MongoDB and managed on the Providers page; keep preview deployments isolated from production databases and client data. Follow the Vercel Hobby limits for function duration and daily cron scheduling.
+Deploy as a Vercel Next.js app on Node.js 24 with Fluid Compute and a 300-second function duration. Set the server variables in the project, including `CRON_SECRET` for the daily job in `vercel.json`. Keep preview deployments away from production databases.
 
-### Vercel configuration
-
-- Framework: Next.js
-- Build command: `pnpm build`
-- Output directory: `.next` (default)
-- Node.js version: 24.x
-- Function max duration: 300s
-- Fluid Compute: enabled
+You can also publish a Mac through a Cloudflare Tunnel: see [operations](docs/OPERATIONS.md#cloudflare-tunnel-on-this-mac).
 
 ### Database access
 
-The current Vercel Hobby deployment uses changing outbound IPs. The Atlas project therefore has a `0.0.0.0/0` IP access entry labelled `Vercel Hobby outbound IPs (FreeRouter)`. This admits connections from any IPv4 source; TLS and database authentication still apply. Remove this broad rule when moving to a deployment with stable egress, and replace it with the exact Vercel egress addresses. The current Atlas application user has the built-in `atlasAdmin` role across all resources, which is broader than FreeRouter needs. The app database is `freerouter`; reduce that user to `readWrite` on only `freerouter` (or create a dedicated least-privilege user and update the server-only connection string) before using this open network rule for sensitive production data.
+The current Vercel Hobby deployment uses changing outbound IPs, so the Atlas project has a `0.0.0.0/0` access entry labelled `Vercel Hobby outbound IPs (FreeRouter)`. TLS and database authentication still apply. Replace it with exact egress addresses when the deployment has stable ones. The Atlas application user currently has the `atlasAdmin` role, which is broader than needed: reduce it to `readWrite` on the `freerouter` database before relying on the open network rule for sensitive data.
 
 ## Documentation
 
-- [API and routing contracts](docs/API_CONTRACTS.md) — Wire boundary, provider constraints, request/response shapes
-- [Quota routing](docs/QUOTA_ROUTING.md) — Configuration, groups, limits, accounting, verification, rollout
-- [Operations guide](docs/OPERATIONS.md) — Service layout, environment, live smoke, credential management, health, deployment
-- [Implementation status](docs/IMPLEMENTATION_STATUS.md) — Area-by-area status, evidence, release gates, blockers
-- [Embeddings](docs/EMBEDDINGS.md) — Enabled models, dimensions, retrieval modes, probe record
-- [Mistral AI integration](docs/MISTRAL.md) — Access, limits, observed capabilities, gateway smoke
-- [Provider assets](docs/PROVIDER_ASSETS.md) — Local logo files and sources
+| Topic | Document |
+|---|---|
+| Wire contracts and routing | [API_CONTRACTS](docs/API_CONTRACTS.md) |
+| Release status, evidence and blockers | [IMPLEMENTATION_STATUS](docs/IMPLEMENTATION_STATUS.md) |
+| Running and operating | [OPERATIONS](docs/OPERATIONS.md) |
+| Quotas | [QUOTA_ROUTING](docs/QUOTA_ROUTING.md) |
+| Embeddings | [EMBEDDINGS](docs/EMBEDDINGS.md) |
+| NVIDIA rerank and parsing | [NVIDIA_RETRIEVAL](docs/NVIDIA_RETRIEVAL.md) |
+| Deep research design | [RESEARCH_BEHAVIOURS](docs/RESEARCH_BEHAVIOURS.md) |
+| Moderation | [SIGHTENGINE](docs/SIGHTENGINE.md) |
+| Provider notes | [MISTRAL](docs/MISTRAL.md), [APINEX](docs/APINEX.md) |
+| Codex troubleshooting | [CODEX](docs/CODEX.md) |
+| Logos and sources | [PROVIDER_ASSETS](docs/PROVIDER_ASSETS.md) |
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, PR titles, labels, ownership, checks, and disclosure requirements. Repository rules are in [AGENTS.md](AGENTS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, PR titles, labels, ownership, checks and disclosure. Repository rules are in [AGENTS.md](AGENTS.md).
 
 ## License
 
-Proprietary. See repository maintainers for terms.
+Proprietary. See the repository maintainers for terms.
