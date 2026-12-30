@@ -41,6 +41,7 @@ describe("POST /v1/decisions with an OpenRouter decision model", () => {
     mocks.useDailyBudget.mockResolvedValueOnce(false);
     const response = await POST(request({ ...body, model: "jev/jev-latest" }));
     expect(response.status).toBe(429);
+    expect(mocks.useDailyBudget).toHaveBeenCalledWith(expect.stringMatching(/^jev-total:/), 10_000);
     expect(mocks.dispatchProviderRequest).not.toHaveBeenCalled();
   });
 });

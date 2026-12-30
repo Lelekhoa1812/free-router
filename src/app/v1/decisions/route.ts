@@ -7,6 +7,7 @@ import { readJson, jsonError } from "@/lib/http";
 import { useDailyBudget } from "@/lib/coordination";
 import { isChatDecisionModel, runChatDecision } from "@/lib/decisions/chat-decision";
 import { chatDecisionCaller } from "@/lib/internal-chat";
+import { JEV_DAILY_LIMIT } from "@/lib/jev-limit";
 
 export const runtime = "nodejs";
 
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
     return jsonError(400, error instanceof Error ? error.message : "Invalid Decisions request", "invalid_request");
   }
 
-  if (!(await useDailyBudget(`jev-total:${auth.key._id}`, 100))) {
+  if (!(await useDailyBudget(`jev-total:${auth.key._id}`, JEV_DAILY_LIMIT))) {
     return jsonError(429, "Gateway Jev daily request allowance reached", "rate_limit_exceeded");
   }
 

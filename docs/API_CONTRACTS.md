@@ -141,6 +141,8 @@ The gateway puts its humanizer system prompt before the caller's messages and se
 
 `POST /v1/decisions` also accepts `perplexity/pplx-decider-v1.3:free` and `perplexity/pplx-decider-flash-v1.3:free`, served by OpenRouter's Decisions API (`POST https://openrouter.ai/api/alpha/decisions`). Requests and answers use the same OpenAI Decisions contract as Jev. Only the `:free` slugs are accepted: the paid slugs return 404 or 402 upstream, and the gateway rejects them before any call. Calls rotate across the configured OpenRouter credentials with the same failover rules as chat. They do not draw on the Jev daily allowance, and `GET /v1/models?type=decision` lists them beside the Jev models. Streaming is not supported. Live probes are recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
+Jev calls have a daily allowance of 10,000 per client key (per dashboard user in the playground), counted by UTC day and shared by `/v1/decisions`, `/v1/systemone`, the optional Jev classifier and the research stop decision. Above it the Decisions and System One routes answer `429 rate_limit_exceeded`.
+
 
 
 ### Chat decision models

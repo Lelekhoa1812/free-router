@@ -11,6 +11,7 @@ import { tokenCounts } from "@/lib/usage/tokens";
 import { isChatDecisionModel, runChatDecision } from "@/lib/decisions/chat-decision";
 import { chatDeciderModels, CHAT_DECIDER_ALIAS } from "@/lib/decisions/chat-decider-models";
 import { chatDecisionCaller, PLAYGROUND_KEY } from "@/lib/internal-chat";
+import { JEV_DAILY_LIMIT } from "@/lib/jev-limit";
 
 export const runtime = "nodejs";
 
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
 
   const actor = "admin-playground";
   try {
-    if (!await useDailyBudget(`jev-total:${actor}`, 100)) return jsonError(429, "Gateway Jev daily request allowance reached", "rate_limit_exceeded");
+    if (!await useDailyBudget(`jev-total:${actor}`, JEV_DAILY_LIMIT)) return jsonError(429, "Gateway Jev daily request allowance reached", "rate_limit_exceeded");
     const upstream = await callSystemOne(wire, undefined, 90_000, request.signal);
     const raw = await upstream.text();
     if (!upstream.ok) return new Response(raw, { status: upstream.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
